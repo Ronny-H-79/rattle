@@ -571,6 +571,23 @@ files:
   - {"path": "rattle/compiler/backend/codegen/common/graph/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
   - {"path": "rattle/compiler/backend/codegen/optimizing/passes/columns/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
   - {"path": "rattle/compiler/backend/codegen/quick/ir/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/README.md", "change": "edited", "why": "Say so of the recall pass, and name `tests/carries` (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/lemmas/Deciding/Recalling.antt", "change": "edited", "why": "An earlier sum on the only way here stands for the same sum, as an earlier load does (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/lemmas/Fine/Parts.antt", "change": "edited", "why": "Test the carry of `a + b` as `a + b < b` instead of `a > !b` (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/lemmas/Folds/Overflowing.antt", "change": "edited", "why": "Test the carry of `a + b` as `a + b < b` instead of `a > !b` (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/lemmas/Folds/Testing.antt", "change": "edited", "why": "`is_compare` is `pub` (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/lemmas/Passes/Recalling/Reading.antt", "change": "edited", "why": "`computes_from` is `pub` (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/lemmas/Passes/Recalling/Renaming.antt", "change": "edited", "why": "An earlier sum on the only way here stands for the same sum, as an earlier load does (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/proofs/Answers/Fold/Bytes.antt", "change": "edited", "why": "Test the carry of `a + b` as `a + b < b` instead of `a > !b` (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/proofs/Answers/Improve/Recall.antt", "change": "edited", "why": "An earlier sum on the only way here stands for the same sum, as an earlier load does (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/proofs/Invariants.antt", "change": "edited", "why": "`look_for_load` is `look_for_same` (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/proofs/Invariants/Improve/Recall.antt", "change": "edited", "why": "`look_for_load` is `look_for_same` (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/specs/Internal/Operating/Overflow.antt", "change": "edited", "why": "Test the carry of `a + b` as `a + b < b` instead of `a > !b` (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/specs/Passes/Recalling.antt", "change": "edited", "why": "An earlier sum on the only way here stands for the same sum, as an earlier load does (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/specs/Recalling.antt", "change": "edited", "why": "An earlier sum on the only way here stands for the same sum, as an earlier load does (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/src/fold/bytes.rt", "change": "edited", "why": "Test the carry of `a + b` as `a + b < b` instead of `a > !b` (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/src/fold/overflow.rt", "change": "edited", "why": "Test the carry of `a + b` as `a + b < b` instead of `a > !b` (#343)"}
+  - {"path": "rattle/compiler/backend/codegen/quick/src/improve/recall.rt", "change": "edited", "why": "An earlier sum on the only way here stands for the same sum, as an earlier load does (#343)"}
   - {"path": "rattle/compiler/backend/codegen/optimizing/passes/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
   - {"path": "rattle/compiler/backend/codegen/common/words/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
   - {"path": "rattle/compiler/backend/codegen/optimizing/lowering/src/lib.rt", "change": "edited", "why": "Lists `x86_64-windows` beside `x86_64-linux`, so that the crate compiles for Windows (#291)"}
