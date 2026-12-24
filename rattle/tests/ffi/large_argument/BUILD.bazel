@@ -1,0 +1,22 @@
+# Copyright 2026 Open Rattle contributors
+# SPDX-License-Identifier: Apache-2.0
+
+load("//tests:defs.bzl", "OVERFLOWED", "program_test")
+
+[
+    program_test(
+        name = "large_argument_" + case,
+        arguments = [case],
+        cc_deps = [],
+        interpret = False,
+        optimize_too = True,
+        proved = False,
+        root = "src/main.rt",
+        status = status,
+        deps = ["//library/std"],
+    )
+    for case, status in [
+        ("fits", 42),
+        ("past", OVERFLOWED),
+    ]
+]
