@@ -1,0 +1,22 @@
+// Copyright 2026 Open Rattle contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The one Rattle function that the Rust program in `../src/main.rs` calls.
+//!
+//! `cargo rattle prove` proves this contract for every `low ≤ high`. It proves
+//! nothing about a call whose arguments break `requires`: Rattle checks no
+//! `requires` at run time, and foreign code is not a verified caller. The Rust
+//! side therefore checks `low ≤ high` itself before it calls, and refuses the
+//! call otherwise. See `../../README.md`.
+
+/// The length of the span from `low` to `high`: `high - low`.
+///
+/// The caller (here: the Rust wrapper) must keep `low ≤ high`.
+#[unsafe(no_mangle)]
+#[total]
+pub extern "C" fn span_length(low: u32, high: u32) -> u32
+    requires { low ≤ high }
+    ensures { result ≡ high - low }
+{
+    high - low
+}

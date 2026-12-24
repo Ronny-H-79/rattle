@@ -1,0 +1,66 @@
+# One proved Rattle function called from an ordinary Rust program:
+# rattle/examples/rust, whose run.sh is the one command. This workflow downloads
+# the published Rattle of the preview release, checks the archive against the
+# sha256 pinned below in this file, and runs that command.
+name: rust-example
+
+on:
+  pull_request:
+    paths:
+      - "rattle/examples/rust/**"
+      - "rattle/docs/RUST.md"
+      - "rattle/docs/GUIDE.md"
+      - ".github/workflows/rust-example.yml"
+  push:
+    branches: [main]
+    paths:
+      - "rattle/examples/rust/**"
+      - "rattle/docs/RUST.md"
+      - "rattle/docs/GUIDE.md"
+      - ".github/workflows/rust-example.yml"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: rust-example-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  run:
+    name: rust example
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          rust-key: rust-example
+      - name: Download the published Rattle, check it, and unpack it
+        shell: bash
+        env:
+          TAG: v0.1.0-preview.2
+          FILE: rattle-x86_64-linux.tar.xz
+          # The archive's sha256, as in the release's SHA256SUMS when this was
+          # written. Pinned here, in the repository, so replacing both the
+          # archive and SHA256SUMS under the tag cannot pass unnoticed.
+          SHA256: 66f6d9ab1eab50afab4fb327db193996cc01487e0e582042742ddf9201189d79
+        run: |
+          base="https://github.com/rattle-foundation/rattle/releases/download/$TAG"
+          curl -fsSLO "$base/$FILE"
+          echo "$SHA256  $FILE" | sha256sum -c -
+          tar -xf "$FILE" -C "$RUNNER_TEMP"
+      - name: Prove, join and run (the example's one command)
+        shell: bash
+        env:
+          RATTLE_HOME: ${{ runner.temp }}/rattle-x86_64-linux
+        working-directory: rattle/examples/rust
+        run: |
+          ./run.sh 2>&1 | tee "$RUNNER_TEMP/rust-example.log"
+          grep -F "span_length(3, 10) = Some(7)" "$RUNNER_TEMP/rust-example.log"
+          grep -F "span_length(10, 3) = None (refused: low > high, Rattle not called)" \
+            "$RUNNER_TEMP/rust-example.log"

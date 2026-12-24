@@ -1,0 +1,11 @@
+[package]
+name = "rust-example"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+
+# The Rust program. It declares the Rattle function by hand (see src/main.rs).
+# Plain `cargo run` fails at link time (`undefined symbol: span_length`),
+# because nothing passes the exports object to the linker. run.sh builds
+# the binary against that object and `rattle link` joins the Rattle library
+# into it; running that unjoined image alone segfaults before `main`.
