@@ -10,15 +10,19 @@ struct Large {
 }
 
 unsafe extern "C" {
-    // C's function takes nothing, and so ignores this.
-    safe fn getpid(large: Large) -> i32;
+    // Returns the sum of the first and last words, in callees.c.
+    safe fn sum_ends(large: Large) -> i32;
 }
 
 /// The value takes 3 MiB, and the call needs room for more than one copy of it.
 fn main() -> u8 {
     let fits = std::env::args().nth(1).as_deref() == Some("fits");
     let stack = if fits { 16 << 20 } else { 4 << 20 };
-    let large = Box::new(Large { words: [7; 393_216] });
-    let is_called = std::thread::spawn_with_stack(stack, move || getpid(*large) > 0).join();
-    if is_called { 42 } else { 1 }
+    let mut large = Box::new(Large {
+        words: [7; 393_216],
+    });
+    large.words[0] = 1;
+    large.words[393_215] = 2;
+    let is_sum_right = std::thread::spawn_with_stack(stack, move || sum_ends(*large) == 3).join();
+    if is_sum_right { 42 } else { 1 }
 }

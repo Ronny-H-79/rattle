@@ -1,13 +1,21 @@
 # Copyright 2026 Open Rattle contributors
 # SPDX-License-Identifier: Apache-2.0
 
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("//tests:defs.bzl", "OVERFLOWED", "program_test")
 
+cc_library(
+    name = "callees",
+    srcs = ["callees.c"],
+)
+
+# `main` holds the 3 MiB value. Built by hand, `fits` failed with 6144 KiB of main stack in the dev
+# and baseline builds and passed with 6656 KiB; every case passed with 8192 KiB.
 [
     program_test(
         name = "large_argument_" + case,
         arguments = [case],
-        cc_deps = [],
+        cc_deps = [":callees"],
         interpret = False,
         optimize_too = True,
         proved = False,
