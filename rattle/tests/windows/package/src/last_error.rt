@@ -19,6 +19,20 @@ fn say(what: &str, error: Error) {
     println!("{what}: {:?}, {:?}", error.kind(), error.raw_os_error());
 }
 
+// Codes where the table of `std`'s own calls has another kind than Rust: its timeouts (`WAIT_TIMEOUT` is not in it, and
+// `ERROR_OPERATION_ABORTED` is a cancellation there), `ERROR_INVALID_NAME`, a deadlock, and two that Rust leaves
+// `Uncategorized` and the table does not. Rust gives these kinds. The numbers differ, so only the kinds are printed.
+const CODES: [(u32, &str); 8] = [
+    (258, "WAIT_TIMEOUT"),
+    (995, "ERROR_OPERATION_ABORTED"),
+    (123, "ERROR_INVALID_NAME"),
+    (1131, "ERROR_POSSIBLE_DEADLOCK"),
+    (32, "ERROR_SHARING_VIOLATION"),
+    (1314, "ERROR_PRIVILEGE_NOT_HELD"),
+    (10042, "WSAENOPROTOOPT"),
+    (5, "ERROR_ACCESS_DENIED"),
+];
+
 fn main() {
     let names = ["C:\\no such file\0", "C:\\no such folder\\file\0"].map(|name| name.encode_utf16().collect::<Vec<u16>>());
     let mut failed = 0u32;
@@ -41,4 +55,10 @@ fn main() {
     unsafe { SetLastError(0) };
     let error = Error::last_os_error();
     say("nothing has failed", error);
+
+    for i in 0..CODES.len() {
+        unsafe { SetLastError(CODES[i].0) };
+        let error = Error::last_os_error();
+        println!("{}: {:?}", CODES[i].1, error.kind());
+    }
 }
