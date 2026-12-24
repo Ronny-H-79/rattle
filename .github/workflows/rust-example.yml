@@ -37,9 +37,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup
-        with:
-          rust-key: rust-example
+      # No rust-key: this job builds nothing in antt/, so it needs neither
+      # that toolchain pin nor its cache; the runner's cargo is what run.sh
+      # uses.
       - name: Download the published Rattle, check it, and unpack it
         shell: bash
         env:
@@ -60,6 +60,10 @@ jobs:
           RATTLE_HOME: ${{ runner.temp }}/rattle-x86_64-linux
         working-directory: rattle/examples/rust
         run: |
+          # pipefail: without it the pipeline's status is tee's, and a
+          # run.sh that fails after printing both lines (or a later step
+          # that fails) would leave the job green.
+          set -o pipefail
           ./run.sh 2>&1 | tee "$RUNNER_TEMP/rust-example.log"
           grep -F "span_length(3, 10) = Some(7)" "$RUNNER_TEMP/rust-example.log"
           grep -F "span_length(10, 3) = None (refused: low > high, Rattle not called)" \

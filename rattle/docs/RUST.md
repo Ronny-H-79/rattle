@@ -13,8 +13,11 @@ cd rattle/examples/rust
 ./run.sh
 ```
 
-It needs a [published Rattle](FIRST-PROOF.md) on Linux x86-64 — the compiler
-package with `cargo-rattle`, `rattle` and `std/` in one folder. `run.sh`
+It needs a [published Rattle](FIRST-PROOF.md) on Linux x86-64 with AVX2,
+Bash and Python 3.11 or later — the prerequisites
+[FIRST-PROOF.md](FIRST-PROOF.md) lists, because `cargo-rattle` is a Python
+script — the compiler package with `cargo-rattle`, `rattle` and `std/` in
+one folder. `run.sh`
 takes that folder from `$RATTLE_HOME`; without it, the script looks in
 `~/.rattle/current`, in the folder `rattle` or `cargo-rattle` on `PATH`
 points into (symlinks resolved, so an unpacked release put on `PATH` as
@@ -111,8 +114,13 @@ construction: `main` calls the wrapper on its own thread, after startup,
 and the call returns there. It also keeps the argument promises narrow on
 purpose: the arguments are plain `u32`s, so there are no pointers, lengths
 or lifetimes to keep valid across the border. A function that takes a
-slice or a string adds the usual FFI promises on top (a non-null pointer
-for the length it claims, and so on), and each one is the caller's to keep.
+slice adds the usual FFI promises on top, and one of them is easy to miss:
+a slice parameter is two C parameters, its address and its length, so the
+Rust side must declare two as well (a struct holding both can be passed
+differently) — [the FFI README](../compiler/backend/abi/ffi/README.md#c)
+says so. Declaring a single `&[u8]` in Rust gets the call shape wrong
+before any argument value is even considered. Each of these promises is
+the caller's to keep.
 
 ## How a wrong argument is refused
 
