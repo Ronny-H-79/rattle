@@ -20,6 +20,7 @@ pub mod files;
 pub mod handle;
 pub mod iphlpapi;
 pub mod kernel32;
+mod last_error;
 pub mod net;
 pub mod paths;
 pub mod streams;

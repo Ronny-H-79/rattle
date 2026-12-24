@@ -132,6 +132,7 @@ systems with Rust is mostly right here too. These are the places where one that 
 | What the program does | Rust on Windows | Rattle on Windows |
 |---|---|---|
 | It reads `raw_os_error()`, or prints an error | Windows' number, and a text in the system's language | Linux's number and an English text: for a folder that isn't empty 39 and not 145. `kind()` is the same but for the rows below |
+| It calls Windows itself, and makes an error of `GetLastError()` or `WSAGetLastError()` with `io::Error::from_raw_os_error` | The right error | The number is read as Linux's, so `kind()` is wrong. `io::Error::last_os_error()` is right in both |
 | A socket's read runs into its timeout | `TimedOut` | `WouldBlock`. Ask for both, as Rust's documentation says |
 | It sets a socket's timeout to more than 24 days | Cut to 49 days | Cut to 24 days |
 | It receives a datagram into a buffer that is too small | An error | The part that fits. The rest is lost |
