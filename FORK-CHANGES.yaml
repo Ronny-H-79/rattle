@@ -643,7 +643,10 @@ files:
   - {"path": "rattle/examples/zlib/bytes/proofs/Lib.antt", "change": "edited", "why": "Proofs of the match helpers' new `next` and `exact` clauses"}
   - {"path": "rattle/examples/zlib/bytes/proofs/Words.antt", "change": "edited", "why": "Lemmas on little-endian words that the match helpers' new clauses need"}
   - {"path": "rattle/examples/zlib/bytes/src/lib.rt", "change": "edited", "why": "The match helpers also promise that a match shorter than the limit ends at a differing byte"}
-  - {"path": "rattle/library/std/src/panic/hook.rt", "change": "edited", "why": "The default hook's line starts with `thread 'NAME' `, as rustc's does"}
+  - {"path": "rattle/library/std/src/panic/hook.rt", "change": "edited", "why": "The default hook's line starts with `thread 'NAME' `, as rustc's does; only on Linux does it guess from the `ThreadId` which thread is the main one (#526)"}
+  - {"path": "rattle/library/std/src/rt.rt", "change": "edited", "why": "`enter_main` is in `rt/enter.rt`, which has a twin for Windows (#526)"}
+  - {"path": "rattle/compiler/typeck/src/checker/closures/entry.rt", "change": "edited", "why": "What `enter_main` is for on Windows (#526)"}
+  - {"path": "rattle/compiler/resolve/src/body.rt", "change": "edited", "why": "`main_may_print` holds for every `main` on Windows (#526)"}
   - {"path": "rattle/compiler/resolve/specs/Allows.antt", "change": "edited", "why": "The derived `clone` of the new enum `Convention` (#886)"}
   - {"path": "rattle/tests/errors/dialect/alignments.stderr", "change": "edited", "why": "Expect the message that #229 gave repr(C) on an enum"}
   - {"path": "rattle/tests/errors/foreign/definitions.rt", "change": "edited", "why": "`\"sysv64\"` stands where `\"system\"` was the refused ABI, since `\"system\"` is accepted now (#886)"}
@@ -662,7 +665,7 @@ files:
   - {"path": "rattle/compiler/syntax/specs/Internal/Tasks.antt", "change": "edited", "why": "`MoreBounds` reads the bounds after the first, up to the end of the list (#129)"}
   - {"path": "rattle/third_party/rust/compiler/resolve/src/collect.rt", "change": "edited", "why": "The collector knows whether the build is for Windows (#886)"}
   - {"path": "rattle/compiler/backend/codegen/optimizing/passes/vector/README.md", "change": "edited", "why": "Say why a loop that may leave early on a test of loaded data, such as an overflow check, gets no lanes, and point to the RFC on readable bytes (#108)"}
-  - {"path": "rattle/compiler/resolve/src/definitions.rt", "change": "edited", "why": "`Definitions::is_windows`: what `extern \"system\"` means depends on it (#886)"}
+  - {"path": "rattle/compiler/resolve/src/definitions.rt", "change": "edited", "why": "`Definitions::is_windows`: what `extern \"system\"` means depends on it (#886); `main_may_print`: every `main` for Windows is marked as the main thread (#526)"}
   - {"path": "rattle/library/third_party/rust/std/src/net/tcp.rt", "change": "edited", "why": "A `TcpListener` listens with the system's largest queue (`u32::MAX`, as `UnixListener` does), not 128: past 128 waiting clients the kernel dropped SYNs and clients waited a second for the retry"}
   - {"path": "rattle/tests/library/net/BUILD.bazel", "change": "edited", "why": "The test `backlog`: a listener that is not accepting still takes in 300 clients over loopback"}
   - {"path": "rattle/tests/errors/foreign/blocks.rt", "change": "edited", "why": "`\"sysv64\"` stands where `\"system\"` was the refused ABI, since `\"system\"` is accepted now (#886)"}
