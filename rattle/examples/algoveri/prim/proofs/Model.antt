@@ -980,4 +980,3 @@ lightest g V es found bu bv bw u wf conn pos_ inv small s done =
 
 pub true-false : true ≡ false → ⊥
 true-false q = cc q
-

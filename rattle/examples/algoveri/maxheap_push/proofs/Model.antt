@@ -82,4 +82,3 @@ occ-swap x l a b n an bn al bl ne =
   let two' : occurs x (set l1 b (get_or l a 0)) n + one x (get_or l b 0) ≡ occurs x l1 n + one x (get_or l a 0) =
     subst (λ z. occurs x (set l1 b (get_or l a 0)) n + one x z ≡ occurs x l1 n + one x (get_or l a 0)) at-b two in
   omega only (one1, two')
-

@@ -123,4 +123,3 @@ blanks-snoc (suc n) = ap (λ l. empty ∷ l) (blanks-snoc n)
 
 pub set-back : (cs : List Trie) (c : ℕ) (a y : Trie) → forest (set (set cs c a) c y) ≡ upd (forest cs) c y
 set-back cs c a y = forest-set (set cs c a) c y ∙ ap (λ f. upd f c y) (forest-set cs c a) ∙ upd-upd (forest cs) c a y
-

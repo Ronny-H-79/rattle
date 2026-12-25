@@ -89,4 +89,3 @@ pub pw-snoc : (g : WG) (P : List ℕ) (s u v : ℕ) → WkFT g P s u → pw g (P
 pw-snoc g [] s u v h = absurd h
 pw-snoc g (a ∷ []) s u v h = grind (h.1)
 pw-snoc g (a ∷ (b ∷ r)) s u v h = grind (pw-snoc g (b ∷ r) b u v h.2)
-

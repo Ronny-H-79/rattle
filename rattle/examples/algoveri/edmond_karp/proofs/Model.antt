@@ -279,4 +279,3 @@ rweight-take (e ∷ rest) uq (suc i) v c h b =
   let ih = rweight-take rest (uniq-tail e rest uq) i v c h b in
   let ne : e.0 ≢ v = uq 0 (suc i) e (v, c) refl h omega in
   grind (ih, ne)
-

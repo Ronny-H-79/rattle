@@ -444,4 +444,3 @@ dotn-par row x (suc k) a b =
   let t1 : ltb k (length row) ≡ true = grind (a) in
   let t2 : ltb k (length x) ≡ true = grind (b) in
   grind (ih, t1, t2)
-

@@ -59,4 +59,3 @@ total_weight (e ∷ es) = e.2 +ℤ total_weight es
 abbrev pub is_mst : List (List (ℕ × ℤ)) → List (ℕ × ℕ × ℤ) → Type 0
 is_mst g es = is_spanning_tree g es
   × ((other : List (ℕ × ℕ × ℤ)) → is_spanning_tree g other → total_weight es ≤ℤ total_weight other)
-

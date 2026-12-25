@@ -745,4 +745,3 @@ relabeled comp out a b len h =
     h i (lab comp i) (lab-get comp i ic)
       ∙ ap (λ z. Some z) (sym (lab-merge a b comp i ic))
       ∙ sym (lab-get (merge a b comp) i il))
-

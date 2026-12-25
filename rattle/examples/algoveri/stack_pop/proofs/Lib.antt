@@ -32,4 +32,3 @@ impl-Stack-T-pop-returns-clause-view generics known =
   let gone : drop (i + 1) d ≡ [] = drop-all d (i + 1) (grind (is, known.requires.nonempty)) in
   ap (λ s. s.data) known.end-self ∙ known.remove.ensures.rest ∙ ap (λ r. take i d ++ r) gone ∙ append-nil (take i d)
     ∙ ap (λ k. take k d) is
-

@@ -152,4 +152,3 @@ eql-head a b x y ne = cond-false (eqb a b) (eql x y) false ((eqb-eq-false_iff a 
 
 pub eql-same : (a b : ℕ) (x y : List ℕ) → a ≡ b → eql (a ∷ x) (b ∷ y) ≡ eql x y
 eql-same a b x y e = cond-true (eqb a b) (eql x y) false ((eqb-eq-true_iff a b).1 e)
-

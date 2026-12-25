@@ -677,7 +677,7 @@ augment-loop-i-preserved known =
           (λ x e. failed.2 x e)
           (subst (λ s. Closed g has1 who0 s seen2) mark failed.3)
           (subst (λ s. Grows s seen2) mark on) in
-    
+
       let e1 : known.if-not-deref.has ≡ has0 = way.has-is ∙ restored in
       let e2 : known.if-not-deref.who ≡ who0 = way.who-is ∙ failed.1 in
       let e3 : known.if-not-deref.seen ≡ seen2 = way.seen-is in

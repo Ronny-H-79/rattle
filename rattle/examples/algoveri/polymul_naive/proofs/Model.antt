@@ -58,4 +58,3 @@ pub conv-step : (a b : List ℤ) (k i : ℕ) → conv a b k (i + 1) ≡ (get_or 
 conv-step a b k i =
   let e : i + 1 ≡ suc i = omega in
   ap (conv a b k) e
-
