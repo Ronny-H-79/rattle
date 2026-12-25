@@ -20,6 +20,8 @@ _CORE = ["//library/core:core_files"]
         ("damaged", "medium", []),
         ("inputs", "medium", []),
         ("layers", "medium", []),
+        ("large_string", "medium", _CORE),
+        ("large_string_1mb", "large", _CORE),
         ("lints", "medium", _CORE),
         ("shared", "medium", _CORE),
         ("stale", "medium", []),

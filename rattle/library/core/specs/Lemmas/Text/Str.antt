@@ -16,7 +16,8 @@ from Rattle.core.specs.Text.Utf8 use
     AreScalars, IsFirst, IsLast, IsScalar, IsUtf8, Spells, byte_at, encode, encode_all, last_bits
 from native.Bool use eqb, ltb
 from native.List use
-    drop, get_elem?, get_elem?-eq-none, length, length-take_of_le, lengths, take, take-append-drop
+    drop, get_elem?, get_elem?-eq-none, length, length-take_of_le, lengths, take, take-append-drop,
+    replicate
 from std.Bool use cond, true
 from std.List use List, [], map, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
@@ -190,6 +191,14 @@ pub test_append : (front back : List ℕ)
     → is_utf8 back ≡ true
     → is_utf8 (front ++ back) ≡ true
 test_append front back = joined front back 0 0
+
+-- A run of the same ASCII byte is valid text, however long it is.
+pub repeat_ascii : (count byte : ℕ)
+    → byte < 0x80
+    → is_utf8 (replicate count byte) ≡ true
+unfolding replicate
+repeat_ascii zero byte h = grind only h
+repeat_ascii (suc count) byte h = grind only (h, repeat_ascii count byte h)
 
 abbrev pub IsOutside : (bytes : List ℕ) (position : ℕ) → Type 0
 IsOutside bytes position = (byte : ℕ) → get_elem? bytes position ≡ some byte → byte / 64 ≢ 2

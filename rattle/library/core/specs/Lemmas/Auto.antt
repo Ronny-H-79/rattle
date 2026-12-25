@@ -4,6 +4,8 @@
 -- The usual lemmas for a `default_tactic`.
 
 from Rattle.core.specs.Lemmas.Lists use at_pushed, at_replicate, before_pushed
+from Rattle.core.specs.Lemmas.Numbers.Simd use map-replicate
+from Rattle.core.specs.Lemmas.Text.Str use repeat_ascii
 from Rattle.core.specs.Lemmas.Numbers.Integers.Bits use one_shifted
 from Rattle.core.specs.Lemmas.Text.Pattern use strips_shorten
 from Rattle.core.specs.Lemmas.Traits.Clone use
@@ -32,3 +34,6 @@ pub ruleset with_lists = (auto, Perm-length-eq, at_replicate, clone_of_repeated,
 
 -- For code that pops what it pushed, or whose spec reads a list by `get_or`.
 pub ruleset with_elements = (with_lists, at_pushed, before_pushed, get_elem?-eq-get_or, get_or-eq_default)
+
+-- For code that builds a text from a run of the same byte. In `auto` they cost other code its proofs.
+pub ruleset with_repeats = (auto, map-replicate, repeat_ascii)

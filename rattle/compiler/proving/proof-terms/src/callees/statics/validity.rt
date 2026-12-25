@@ -53,6 +53,15 @@ impl<'a> Builder<'a> {
 
     /// A repeated byte comes once, which is UTF-8 just if more of it are.
     fn bytes_of(&self, text: &Constant<'a>) -> Option<Vec<u8>> {
+        if let Constant::Repeat(_, count, element) = text {
+            if *count == 0 {
+                return None;
+            }
+            let Constant::Scalar(_, bits) = element.get() else {
+                return None;
+            };
+            return Some(vec![u8::try_from(bits).ok()?]);
+        }
         let Constant::Aggregate(_, _, fields) = text else {
             return None;
         };

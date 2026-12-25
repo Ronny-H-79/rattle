@@ -215,11 +215,25 @@ pub(crate) fn string(id: ItemId, bytes: &[u8], out: &mut Lowered)
 {
     let (byte, mut terms) = (mir::Ty::Int(IntTy::U8), TermBuf::new());
     let ty = mir::Ty::Term(terms.push(&Term::FixedArray(byte, bytes.len() as u64)));
+    let (mut result, mut element) = (mir::ConstantBuf::new(), mir::ConstantBuf::new());
+    let initial = if bytes.len() > limits::MAX_PROVED_ELEMENTS
+        && bytes.iter().all(|it| *it == bytes[0])
+    {
+        element.push(&Constant::Scalar(byte, bytes[0] as u128));
+        result.push_repeat(ty, bytes.len() as u64, &mut element);
+        let mut constants = result.as_constants();
+        match constants.next() {
+            Some(initial) => initial,
+            None => Constant::Aggregate(ty, 0, Constants::from_bytes(bytes)),
+        }
+    } else {
+        Constant::Aggregate(ty, 0, Constants::from_bytes(bytes))
+    };
     read_only(
         id,
         terms.as_list(),
         ty,
-        Constant::Aggregate(ty, 0, Constants::from_bytes(bytes)),
+        initial,
         out,
     );
 }

@@ -135,6 +135,9 @@ fn all_parts<'a>(constant: Constant<'a>) -> Option<(u32, Vec<Constant<'a>>)> {
     let Constant::Repeat(_, times, element) = &constant else {
         return parts_of(constant);
     };
+    if *times > limits::MAX_PROVED_ELEMENTS as u64 {
+        return None;
+    }
     let mut all = Vec::new();
     for _ in 0..*times {
         all.push(element.get());

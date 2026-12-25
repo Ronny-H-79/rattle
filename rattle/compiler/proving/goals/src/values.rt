@@ -4,7 +4,7 @@
 //! The logic's `Model` of a value that the compiler computed.
 
 use antt::Term;
-use base::ItemId;
+use base::{ItemId, ItemPath};
 use mir::{Constant, Constants, Declaration, PackedDeclaration, Static, Ty};
 use quote::{quote_index, quote_ty, quote_wide};
 use statements::{Form, Library, Scope, Summaries, Value, list, logic, take_from, tuple_id};
@@ -35,6 +35,8 @@ enum Part {
     Scalar(Ty, u128),
     OneInteger(Ty, u128),
     Elements(usize),
+    /// A repeated scalar or value, kept as `replicate` instead of written out.
+    Repeat(u64),
     Variant(u32, usize),
 }
 
@@ -56,6 +58,14 @@ impl<'a> Values<'a> {
                     .apply(quote_ty(ty))
                     .apply(quote_wide(bits)),
                 Part::Elements(count) => logic("constant_elements").apply(last(&mut models, count)),
+                Part::Repeat(count) => {
+                    let element = models.pop()?;
+                    logic("constant_elements").apply(
+                        Term::global(&ItemPath::root("native").child("List"), "replicate")
+                            .apply(Term::Number(count))
+                            .apply(element),
+                    )
+                }
                 Part::Variant(variant, count) => logic("constant_variant")
                     .apply(quote_index(variant))
                     .apply(last(&mut models, count)),
@@ -98,10 +108,19 @@ impl<'a> Values<'a> {
                         pending.push((within, field));
                     }
                 }
-                Constant::Repeat(_, count, element) if count <= allowed as u64 => {
-                    parts.push(Part::Elements(count as usize));
-                    for _ in 0..count {
+                Constant::Repeat(_, count, element) => {
+                    if count <= allowed as u64 {
+                        parts.push(Part::Elements(count as usize));
+                        for _ in 0..count {
+                            pending.push((within, element.get()));
+                        }
+                    } else if count > limits::MAX_PROVED_ELEMENTS as u64 {
+                        // The reader uses `replicate` for this case too. Keeping it compact avoids
+                        // writing out every byte of a long string literal.
+                        parts.push(Part::Repeat(count));
                         pending.push((within, element.get()));
+                    } else {
+                        return None;
                     }
                 }
                 _ => return None,

@@ -232,12 +232,28 @@ impl<'a> Builder<'a> {
             if lang_of(ty.named) == Some(LangItem::RefStr) {
                 self.check_text(constant)?;
             }
-            let (&Constant::Aggregate(_, variant, _), Some(term)) = (
-                constant,
-                self.plan
-                    .values()
-                    .model_as(&mut terms.scope, stated.clone(), within, constant),
-            ) else {
+            let (variant, term) = match constant {
+                &Constant::Aggregate(_, variant, _) => (
+                    variant,
+                    self.plan.values().model_as(
+                        &mut terms.scope,
+                        stated.clone(),
+                        within,
+                        constant,
+                    ),
+                ),
+                &Constant::Repeat(..) => (
+                    0,
+                    self.plan.values().model_as(
+                        &mut terms.scope,
+                        stated.clone(),
+                        within,
+                        constant,
+                    ),
+                ),
+                _ => (0, None),
+            };
+            let Some(term) = term else {
                 return self.unsupported(NO_MODEL);
             };
             let model = self.import(&term, &[]);
