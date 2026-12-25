@@ -88,7 +88,7 @@ Windows may warn that the programs are not signed. Choose "More info", then "Run
 
 <br>
 
-AnTT, the proof checker, runs on Apple silicon: `brew install rattle-foundation/tap/antt`, or take [the package](https://github.com/rattle-foundation/rattle/releases/download/v0.1.0-preview.2/antt-aarch64-macos.tar.gz). The compiler is being built in this repository, and [#192](https://github.com/rattle-foundation/rattle/issues/192) says who does what. Until then, it runs in [a Linux VM](antt/docs/building-on-macos.md).
+AnTT, the proof checker, runs on Apple silicon: `brew install rattle-foundation/tap/antt`, or take [the package](https://github.com/rattle-foundation/rattle/releases/download/v0.1.0-preview.3/antt-aarch64-macos.tar.gz). The compiler is being built in this repository, and [#192](https://github.com/rattle-foundation/rattle/issues/192) says who does what. Until then, it runs in [a Linux VM](antt/docs/building-on-macos.md).
 
 </details>
 
@@ -97,7 +97,7 @@ AnTT, the proof checker, runs on Apple silicon: `brew install rattle-foundation/
 
 <br>
 
-Each release has a file [`SHA256SUMS`](https://github.com/rattle-foundation/rattle/releases/download/v0.1.0-preview.2/SHA256SUMS). Put it beside the archive.
+Each release has a file [`SHA256SUMS`](https://github.com/rattle-foundation/rattle/releases/download/v0.1.0-preview.3/SHA256SUMS). Put it beside the archive.
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS
@@ -119,7 +119,7 @@ Nothing is signed, so the checksums show that a file is the one published, not w
 
 <br>
 
-Download `antt-x86_64-linux.tar.gz`, `antt-x86_64-windows.zip` or, for Apple silicon, `antt-aarch64-macos.tar.gz` from [the release page](https://github.com/rattle-foundation/rattle/releases/tag/v0.1.0-preview.2), unpack it, run `./antt check lib` (`.\antt.exe check lib` on Windows), and write [your first proof in AnTT](antt/docs/first-proof.md).
+Download `antt-x86_64-linux.tar.gz`, `antt-x86_64-windows.zip` or, for Apple silicon, `antt-aarch64-macos.tar.gz` from [the release page](https://github.com/rattle-foundation/rattle/releases/tag/v0.1.0-preview.3), unpack it, run `./antt check lib` (`.\antt.exe check lib` on Windows), and write [your first proof in AnTT](antt/docs/first-proof.md).
 
 To build it yourself on Linux or a Mac, you need git, a C compiler and [rustup](https://rustup.rs). It takes about 15 minutes and 9 GiB of memory.
 
