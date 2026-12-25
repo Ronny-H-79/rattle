@@ -1735,7 +1735,7 @@ rows:
     origin: fork
     evidence: [stack/deploy/github/registry.yml, stack/deploy/github/registry.md]
     test_file: stack/deploy/src/workflow_tests.rs
-    test_name: every_workflow_states_what_its_token_may_do
+    test_name: the_registry_workflows_build_and_push_an_image
     achieved_at: 2026-12-25
   - id: infra-github-secrets
     area: cloud
@@ -1745,7 +1745,7 @@ rows:
     origin: fork
     evidence: [stack/deploy/github/secrets.yml, stack/deploy/github/secrets.md]
     test_file: stack/deploy/src/workflow_tests.rs
-    test_name: every_action_is_pinned_to_a_commit
+    test_name: the_secrets_workflow_hands_the_secret_to_the_program
     achieved_at: 2026-12-25
   - id: infra-aws
     area: cloud

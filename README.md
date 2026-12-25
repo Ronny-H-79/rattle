@@ -88,7 +88,7 @@ Windows may warn that the programs are not signed. Choose "More info", then "Run
 
 <br>
 
-AnTT, the proof checker, runs on Apple silicon: `brew install rattle-foundation/tap/antt`, or take [the package](https://github.com/rattle-foundation/rattle/releases/download/v0.1.0-preview.2/antt-aarch64-macos.tar.gz). The compiler is being built in this repository, and [#192](https://github.com/rattle-foundation/rattle/issues/192) says who does what. Until then, it runs in [a Linux VM](antt/docs/building-on-macos.md).
+AnTT, the proof checker, runs on Apple silicon: `brew install rattle-foundation/tap/antt`, or take [the package](https://github.com/rattle-foundation/rattle/releases/download/v0.1.0-preview.3/antt-aarch64-macos.tar.gz). The compiler is being built in this repository, and [#192](https://github.com/rattle-foundation/rattle/issues/192) says who does what. Until then, it runs in [a Linux VM](antt/docs/building-on-macos.md).
 
 </details>
 
@@ -97,7 +97,7 @@ AnTT, the proof checker, runs on Apple silicon: `brew install rattle-foundation/
 
 <br>
 
-Each release has a file [`SHA256SUMS`](https://github.com/rattle-foundation/rattle/releases/download/v0.1.0-preview.2/SHA256SUMS). Put it beside the archive.
+Each release has a file [`SHA256SUMS`](https://github.com/rattle-foundation/rattle/releases/download/v0.1.0-preview.3/SHA256SUMS). Put it beside the archive.
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS
@@ -119,7 +119,7 @@ Nothing is signed, so the checksums show that a file is the one published, not w
 
 <br>
 
-Download `antt-x86_64-linux.tar.gz`, `antt-x86_64-windows.zip` or, for Apple silicon, `antt-aarch64-macos.tar.gz` from [the release page](https://github.com/rattle-foundation/rattle/releases/tag/v0.1.0-preview.2), unpack it, run `./antt check lib` (`.\antt.exe check lib` on Windows), and write [your first proof in AnTT](antt/docs/first-proof.md).
+Download `antt-x86_64-linux.tar.gz`, `antt-x86_64-windows.zip` or, for Apple silicon, `antt-aarch64-macos.tar.gz` from [the release page](https://github.com/rattle-foundation/rattle/releases/tag/v0.1.0-preview.3), unpack it, run `./antt check lib` (`.\antt.exe check lib` on Windows), and write [your first proof in AnTT](antt/docs/first-proof.md).
 
 To build it yourself on Linux or a Mac, you need git, a C compiler and [rustup](https://rustup.rs). It takes about 15 minutes and 9 GiB of memory.
 
@@ -207,7 +207,7 @@ Numbers count finished features. Click a symbol to follow the work or join it. "
 | **Tools**<br>17&nbsp;of&nbsp;27 | Formatter, AnTT in your editor, docs, stack depth | [packages](https://github.com/rattle-foundation/rattle/issues/28) |
 | **Front&nbsp;end**<br>89&nbsp;of&nbsp;107 | Components, signals, routing, server rendering, hot reload, accessible widgets | [desktop&nbsp;windows](https://github.com/rattle-foundation/rattle/issues/39), [terminal](https://github.com/rattle-foundation/rattle/issues/38), [developer&nbsp;tools](https://github.com/rattle-foundation/rattle/issues/40), [browser&nbsp;tests](https://github.com/rattle-foundation/rattle/issues/40), [assets](https://github.com/rattle-foundation/rattle/issues/40), [translations](https://github.com/rattle-foundation/rattle/issues/38), [timers](https://github.com/rattle-foundation/rattle/issues/38), [async&nbsp;handlers](https://github.com/rattle-foundation/rattle/issues/38), [touch](https://github.com/rattle-foundation/rattle/issues/38), [safe&nbsp;markup](https://github.com/rattle-foundation/rattle/issues/40) |
 | **Backend**<br>25&nbsp;of&nbsp;29 | HTTP, WebSockets, JSON, logins, SQL, a Postgres client, jobs | [HTTPS](https://github.com/rattle-foundation/rattle/issues/35), [HTTP/2](https://github.com/rattle-foundation/rattle/issues/35), [HTTP/3](https://github.com/rattle-foundation/rattle/issues/35), [proved&nbsp;parser](https://github.com/rattle-foundation/rattle/issues/35), [clean&nbsp;shutdown](https://github.com/rattle-foundation/rattle/issues/35) |
-| **Cloud**<br>5&nbsp;of&nbsp;11 | Small images, deploy files, functions, health checks | [storage&nbsp;and&nbsp;databases](https://github.com/rattle-foundation/rattle/issues/37) |
+| **Cloud**<br>10&nbsp;of&nbsp;15 | Small images, deploy files, functions, health checks | [storage&nbsp;and&nbsp;databases](https://github.com/rattle-foundation/rattle/issues/37) |
 
 The core comes first: language, library, compiler and proofs, then the tools. Front end, backend and cloud work today and stay in the tree, and they come after the core.
 

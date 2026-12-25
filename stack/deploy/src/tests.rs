@@ -876,3 +876,17 @@ fn a_data_directory_that_is_not_a_plain_absolute_path_is_refused() {
         assert!(notes().data(dir).is_ok(), "{dir:?}");
     }
 }
+
+#[test]
+fn a_workflow_deploys_to_the_region_of_the_app_which_starts_as_flys_iad() {
+    let ci = |app: App| CiDeploy::new(app, "registry.example/notes", "role").unwrap();
+    let app = || App::new("notes", "ghcr.io/you/notes:1.0").unwrap();
+    let untouched = ci(app());
+    for yaml in [actions::gcp_workflow_yaml(&untouched), actions::aws_workflow_yaml(&untouched)] {
+        assert!(yaml.contains("APP_REGION: \"iad\"") && yaml.contains("--region \"$APP_REGION\""), "{yaml}");
+    }
+    let moved = ci(app().region("us-east-1").unwrap());
+    for yaml in [actions::gcp_workflow_yaml(&moved), actions::aws_workflow_yaml(&moved)] {
+        assert!(yaml.contains("APP_REGION: \"us-east-1\"") && !yaml.contains("iad"), "{yaml}");
+    }
+}
