@@ -182,7 +182,9 @@ fn the_client_talks_to_an_openssl_s_server_that_has_only_aes_128_gcm() {
 const CHACHA: &str = "TLS_CHACHA20_POLY1305_SHA256";
 const AES: &str = "TLS_AES_128_GCM_SHA256";
 
-fn live(ask_for_retry: bool, groups: Option<&str>, group: u16, suite: &str) {
+/// `group` is the one that the server has to choose. One that names no groups and is older than OpenSSL 3.5 has no
+/// hybrid, and chooses X25519.
+fn live(ask_for_retry: bool, groups: Option<&str>, mut group: u16, suite: &str) {
     RECEIVED.with_borrow_mut(Vec::clear);
     let found = openssl(&["version"]).map(|v| String::from_utf8_lossy(&v).trim().to_string());
     match found.as_deref() {
@@ -193,6 +195,13 @@ fn live(ask_for_retry: bool, groups: Option<&str>, group: u16, suite: &str) {
         Some(version) if !version.starts_with("OpenSSL 3") => {
             println!("skipped: `openssl version` says {version:?}, the options here are those of OpenSSL 3");
             return;
+        }
+        Some(version) if group == HYBRID && !crate::connection_openssl::has_hybrid(version) => {
+            if groups.is_some() {
+                println!("skipped: `openssl version` says {version:?}, and X25519MLKEM768 came with OpenSSL 3.5");
+                return;
+            }
+            group = X25519;
         }
         Some(_) => {}
     }

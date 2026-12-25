@@ -66,8 +66,42 @@ pub(crate) fn server_group(mut records: &[u8]) -> Option<u16> {
     None
 }
 
+/// Whether the OpenSSL that calls itself `version` ("OpenSSL 3.5.10 ...") has X25519MLKEM768: 3.5 was the first.
+pub(crate) fn has_hybrid(version: &str) -> bool {
+    let mut numbers = version.trim_start_matches("OpenSSL ").split('.').map(|n| n.parse::<u32>().unwrap_or(0));
+    (numbers.next().unwrap_or(0), numbers.next().unwrap_or(0)) >= (3, 5)
+}
+
+#[test]
+fn openssl_has_the_hybrid_from_3_5_on() {
+    for (version, has) in [("OpenSSL 3.0.22 25 Aug 2026", false), ("OpenSSL 3.4.9 1 Jan 2026", false)] {
+        assert_eq!(has_hybrid(version), has, "{version}");
+    }
+    for (version, has) in [("OpenSSL 3.5.0 8 Apr 2025", true), ("OpenSSL 3.10.1 1 Jan 2027", true)] {
+        assert_eq!(has_hybrid(version), has, "{version}");
+    }
+}
+
+/// The first client. An `openssl` that ends at once (an option it does not know) never connects, and a plain
+/// `accept` would wait for it for ever.
+fn accept(listener: &TcpListener) -> TcpStream {
+    listener.set_nonblocking(true).unwrap();
+    let started = Instant::now();
+    while started.elapsed() < LIMIT {
+        match listener.accept() {
+            Ok((stream, _)) => {
+                stream.set_nonblocking(false).unwrap();
+                return stream;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => thread::sleep(Duration::from_millis(5)),
+            Err(e) => panic!("{e}"),
+        }
+    }
+    panic!("no client connected in time");
+}
+
 fn serve(listener: TcpListener, config: Arc<ServerConfig>) -> Seen {
-    let (mut stream, _) = listener.accept().expect("a client");
+    let mut stream = accept(&listener);
     stream.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
     let mut conn = ServerConnection::new(config, Box::new(SystemRandom));
     let started = Instant::now();
@@ -186,6 +220,10 @@ fn live(groups: &str, retry: bool, group: u16, suite: &str) {
             println!(
                 "skipped: `openssl version` says {version:?}, and the options of this test are those of OpenSSL 3"
             );
+            return;
+        }
+        Some(version) if group == HYBRID && !has_hybrid(version) => {
+            println!("skipped: `openssl version` says {version:?}, and X25519MLKEM768 came with OpenSSL 3.5");
             return;
         }
         Some(_) => {}
