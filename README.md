@@ -254,7 +254,7 @@ Projects by other people that we build with, test for, or learn from. Each keeps
 | [Couplet](https://github.com/notrabbits/rattle-couplet) | Finds contracts that say too little, and shows two answers that both pass | Trying it on the contracts of our library |
 | [roscopeco's ARM64 backend](https://github.com/roscopeco/rattle) | Native ARM64 for the Mac, aiming at a full proof | Using its hardware tests to check our ARM64 model against a real processor |
 | [Cascabel](https://github.com/jsl/cascabel) | A web framework with proved contracts in its core | Building it with our previews, to see that a real application keeps working |
-| [merm](https://github.com/apenugon/merm) | Turns Mermaid diagrams into SVG, as one program that is proved memory-safe | Building and proving it with our previews |
+| [merm](https://github.com/apenugon/merm) | Turns Mermaid diagrams into SVG, as one program that is proved free of out-of-bounds accesses and integer overflows | Building and proving it with our previews |
 | [sidewinder](https://github.com/BrianBland/sidewinder) | A node and block builder for the Base network, experimental and unaudited | Building it with our previews, and closing the gaps in the compiler that it runs into |
 | [saadfikri's VS Code extension](https://github.com/saadfikri/rattle-mac) | Rattle in the editor, with its own language server | Bringing it together with [ours](https://github.com/rattle-foundation/vscode-rattle); saadfikri owns the language server |
 
