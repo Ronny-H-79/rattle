@@ -60,10 +60,8 @@ jobs:
           RATTLE_HOME: ${{ runner.temp }}/rattle-x86_64-linux
         working-directory: rattle/examples/rust
         run: |
-          # pipefail: without it the pipeline's status is tee's, and a
-          # run.sh that fails after printing both lines (or a later step
-          # that fails) would leave the job green.
-          set -o pipefail
+          # `shell: bash` already runs this step with `-eo pipefail`, so a
+          # failing run.sh fails the job although its output goes into tee.
           ./run.sh 2>&1 | tee "$RUNNER_TEMP/rust-example.log"
           grep -F "span_length(3, 10) = Some(7)" "$RUNNER_TEMP/rust-example.log"
           grep -F "span_length(10, 3) = None (refused: low > high, Rattle not called)" \

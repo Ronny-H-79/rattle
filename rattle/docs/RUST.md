@@ -154,10 +154,10 @@ Each of these cost a step by hand, and each wants an issue of its own:
   span_length`, because nothing passes `build/imports.o` to the linker
   (there is no `build.rs` or `.cargo/config` handing it over). The image
   `run.sh` builds — with the exports object passed by `-C link-arg` through
-  `RUSTFLAGS` — is the one that segfaults when run on its own, before
-  `main` (exit 139 in a probe). `run.sh` copies that image out of its
-  pinned target folder and joins the library into it afterwards; the
-  joined program is `build/app`.
+  `CARGO_ENCODED_RUSTFLAGS` — is the one that segfaults when run on its own,
+  before `main` (exit 139 in a probe). `run.sh` copies that image out of its
+  pinned target folder and joins the library into it afterwards; the joined
+  program is `build/app`.
 - The join step needs the standard library's objects listed by hand
   (`std/core.rto`, …, `std/std.rto`). Nothing derives that list from the
   library's own dependencies for you.
