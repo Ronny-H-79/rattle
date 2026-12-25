@@ -107,10 +107,28 @@ class Tests(unittest.TestCase):
         self.assertEqual((line["identical"], line["files"], line["differing_files"]), (False, 3, ["gone", "lib.o", "new"]))
         self.assertIn("no (3 bytes differ, 3 of 3 files)", check.table([line]))
 
+    def test_a_file_under_another_name_is_not_the_same(self):
+        builds = [{"out/a": (5, "aa")}, {"out/b": (5, "aa")}]
+        runs = [dict(run(), files=f, size=check.product(f)[0], sum=check.product(f)[1]) for f in builds]
+        line = check.result_line("bob", "c", ["//:bob"], "c" * 64, "pkg", runs, 10)
+        self.assertEqual((line["identical"], line["differing_files"]), (False, ["out/a", "out/b"]))
+        self.assertIn("| no (10 bytes differ) |", check.table([line]))
+
     def test_a_table_says_how_many_files_are_the_same(self):
         files = {"a": (1, "aa"), "b": (1, "bb")}
         line = check.result_line("bob", "c", ["//:bob"], "c" * 64, "pkg", [dict(run(), files=files)] * 2)
         self.assertIn("| yes (2 files) |", check.table([line]))
+
+    def test_a_table_of_a_failed_second_build_says_no_product(self):
+        first = dict(run(), files={"a": (1, "aa"), "b": (1, "bb")})
+        line = check.result_line("bob", "c", ["//:bob"], "c" * 64, "pkg", [first, run(rc=1, total=None)])
+        with tempfile.TemporaryDirectory() as t:
+            path = Path(t) / "r.jsonl"
+            path.write_text(json.dumps(line) + "\n", encoding="utf-8")
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(check.main(["--table", str(path)]), 0)
+        self.assertIn("| no product |", out.getvalue())
 
     def test_results_of_the_first_version_are_still_read(self):
         old = {"project": "bob", "target": "//:bob", "compiler_sha256": "c" * 64, "exit": [0, 0], "seconds": [1, 2],
@@ -207,8 +225,12 @@ elif "@@RUN@@" in script:
     print("@@RUN@@ rc=0 t0=1 t1=3 peak=100\n@@LOG@@\nok")
 elif "@@FILES@@" in script:
     # FAKE_DIFFER: the second build of a target writes another second file
-    second = "f" if os.environ.get("FAKE_DIFFER") and any(a.endswith("-2:/p:ro") for a in args) else "e"
-    print("@@FILES@@ " + json.dumps({"out/first": [5, "d" * 64], "out/second": [7, second * 64]}))
+    later = any(a.endswith("-2:/p:ro") for a in args)
+    if os.environ.get("FAKE_RENAME"):  # one file, with the same bytes under another name in the second build
+        print("@@FILES@@ " + json.dumps({"out/new" if later else "out/old": [5, "d" * 64]}))
+    else:
+        second = "f" if os.environ.get("FAKE_DIFFER") and later else "e"
+        print("@@FILES@@ " + json.dumps({"out/first": [5, "d" * 64], "out/second": [7, second * 64]}))
 elif "@@COUNT@@" in script:
     print("@@COUNT@@ 2\n@@FIRST@@")
 """
@@ -244,6 +266,16 @@ class TwoBuilds(unittest.TestCase):
         for call in builds:
             self.assertIn("LABELS=//:a //:b", call)
             self.assertIn("OUTPUTS=//:a + //:b", call)
+
+    def test_a_renamed_output_file_fails_the_run(self):
+        os.environ["FAKE_RENAME"] = "1"
+        try:
+            status, _, err = self.run_main()
+        finally:
+            del os.environ["FAKE_RENAME"]
+        self.assertEqual(status, 2)
+        self.assertEqual([(r["identical"], r["differing_bytes"]) for r in self.results], [(False, 12)] * 2)
+        self.assertIn("these output files differ: out/new, out/old", err)
 
     def test_a_second_output_file_that_differs_fails_the_run(self):
         os.environ["FAKE_DIFFER"] = "1"
@@ -340,9 +372,30 @@ class Scripts(unittest.TestCase):
         files = self.build("p1")
         self.assertEqual({k: v[0] for k, v in files.items()}, {"out/a": 4, "out/link": 2, "out/tree/sub/c": 2})
 
+    def test_a_file_of_several_blocks_has_its_whole_hash(self):
+        data = bytes(range(256)) * 9000 + b"end"  # more than two blocks of 1 MiB
+        (self.t / "ex/out/a").write_bytes(data)
+        self.assertEqual(self.build("p1")["out/a"], (len(data), hashlib.sha256(data).hexdigest()))
+
     def test_one_missing_output_leaves_no_product(self):
         os.remove(self.t / "ex/out/target")
         self.assertEqual(self.build("p1"), {})
+
+    @unittest.skipIf(getattr(os, "geteuid", lambda: 1)() == 0, "root can remove from a read-only folder")
+    def test_a_read_only_folder_is_removed_with_a_part_of_the_output(self):
+        for d in ("ex/out/tree/sub", "ex/out/tree"):
+            (self.t / d).chmod(0o555)  # as Bazel leaves the folders that it makes
+            self.addCleanup((self.t / d).chmod, 0o755)
+        os.remove(self.t / "ex/out/target")  # the output after the folder is missing
+        self.assertEqual(self.build("p1"), {})
+        self.assertFalse((self.t / "p1/files").exists())
+
+    def test_a_part_that_cannot_be_removed_is_no_product(self):
+        (self.t / "bin/rm").write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+        (self.t / "bin/rm").chmod(0o755)
+        os.remove(self.t / "ex/out/target")
+        self.assertEqual(self.build("p1"), {})
+        self.assertTrue((self.t / "p1/files/out/a").exists())
 
     def test_the_bytes_of_every_differing_file_are_counted(self):
         self.build("p1")

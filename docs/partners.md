@@ -16,7 +16,7 @@ Each target is built twice, each time with a new output volume and a new product
 
 The run of this table: preview 2 as it was published (`rattle-x86_64-linux.tar.xz`), one run for all three projects, one target at a time with 4 CPUs and 10 GB, on a machine that did a lot of other work beside it (its load stayed above 100). So the seconds are rough, and the rest isn't.
 
-"Peak memory" is the largest sum of the resident sizes of all processes in the container, sampled every two seconds. "Same bytes twice" says whether every output file of the two builds of a target has the same SHA-256 (the run of this table compared only one, see below); "size" is all of them together. The compiler is named by the first 12 digits of its SHA-256; `results.jsonl` of a run has the full hashes, the exit status of both runs and the size.
+"Peak memory" is the largest sum of the resident sizes of all processes in the container, sampled every two seconds. "Same bytes twice" says whether every output file of the two builds of a target has the same SHA-256, and "size" is all of them together. The run of this table looked at the first file only, for both columns (see below). The compiler is named by the first 12 digits of its SHA-256; `results.jsonl` of a run has the full hashes, the exit status of both runs and the size.
 
 ## The projects
 

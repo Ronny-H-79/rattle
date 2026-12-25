@@ -38,7 +38,8 @@ kept), and one line of JSON per target goes to --out:
 
 The product of a target is every file that `bazel cquery --output=files` names for its labels (a folder with all
 that is in it); `files` is how many there are and `size` their sum. `sha256` is the hash of the file, or, when
-there are several, the hash of their `sha256  path` lines, sorted by path. Lines of older results lack `files`
+there are several, the hash of their `sha256  path` lines, sorted by path. `identical` is false as soon as
+`differing_files` names one, also when only a path differs and the hashes are the same. Lines of older results lack `files`
 and `differing_files` (they compared only the first file), and `--table` reads them too.
 
 `peak_memory_bytes` is the largest sum of the resident sizes of all processes of the container, sampled
@@ -88,10 +89,15 @@ t1=$(date +%s.%N); kill $sp 2>/dev/null
 if [ $rc = 0 ]; then
   ex=$(bazel --output_user_root=/o/$ROOT info $MODULE_FLAG execution_root --repository_cache=/c/repo 2>/dev/null)
   if bazel --output_user_root=/o/$ROOT cquery $MODULE_FLAG "$OUTPUTS" --repository_cache=/c/repo --output=files > /tmp/files 2>/dev/null; then
-    # all of them or none: a part of the output must not count as the product
+    # all of them or none: HASH reads nothing without the mark /p/complete, so a part is never the product
+    rm -rf /p/files /p/complete
+    whole=1
     while IFS= read -r f; do
-      [ -e "$ex/$f" ] && mkdir -p "/p/files/$(dirname "$f")" && cp -RLT "$ex/$f" "/p/files/$f" || { rm -rf /p/files; break; }
+      [ -e "$ex/$f" ] && mkdir -p "/p/files/$(dirname "$f")" && cp -RLT "$ex/$f" "/p/files/$f" || { whole=; break; }
     done < /tmp/files
+    # the folders that Bazel makes are read-only, and the copy keeps that: rm could not empty them
+    chmod -R u+w /p/files 2>/dev/null
+    if [ -n "$whole" ]; then touch /p/complete; else rm -rf /p/files; fi
   fi
 fi
 echo "@@RUN@@ rc=$rc t0=$t0 t1=$t1 peak=$(cat /tmp/peak 2>/dev/null || echo 0)"
@@ -103,13 +109,18 @@ HASH = r"""
 cd /p || exit 3
 python3 -I -c '
 import hashlib, json, os
+def digest(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
 found = {}
-for folder, _, names in os.walk("files"):
+for folder, _, names in os.walk("files") if os.path.exists("complete") else []:
     for name in names:
         path = os.path.join(folder, name)
         if os.path.isfile(path):
-            with open(path, "rb") as f:
-                found[os.path.relpath(path, "files")] = [os.path.getsize(path), hashlib.sha256(f.read()).hexdigest()]
+            found[os.path.relpath(path, "files")] = [os.path.getsize(path), digest(path)]
 print("@@FILES@@ " + json.dumps(found))
 '
 echo "@@BAZEL@@ $(cat /b/bazel $(find /b/home/bazelisk -type f -name 'bazel*' -size +1M 2>/dev/null | sort) | sha256sum | cut -d' ' -f1)"
@@ -236,13 +247,15 @@ def differing_files(one, two):
 def result_line(project, commit, target, compiler, package, runs, differing=None, bazel=None):
     """One line of the results: the two runs of one target, as a dict."""
     sums = [r["sum"] for r in runs]
-    same = None if None in sums else sums[0] == sums[1]
     one, two = (r.get("files") for r in runs)
+    differ = differing_files(one, two) if one and two else None
+    # one file keeps its plain hash, which says nothing of its path: a file under another name is a difference too
+    same = None if None in sums else sums[0] == sums[1] and not differ
     return {"project": project, "commit": commit, "target": " ".join(target), "compiler_sha256": compiler,
             "package_sha256": package, "bazel_sha256": bazel, "exit": [r["rc"] for r in runs], "seconds": [r["seconds"] for r in runs],
             "peak_memory_bytes": [r["peak"] for r in runs], "size": runs[0]["size"],
             "sha256": sums[0] if same else sums, "identical": same, "differing_bytes": differing,
-            "files": len(one) if one else None, "differing_files": differing_files(one, two) if one and two else None}
+            "files": len(one) if one else None, "differing_files": differ}
 
 
 def table(lines):
@@ -255,7 +268,8 @@ def table(lines):
         count = "number unknown" if d["differing_bytes"] is None else f"{d['differing_bytes']} bytes differ"
         files = d.get("files") or 1  # older lines have no count: they compared one file
         of = f" ({files} files)" if files > 1 else ""
-        where = f", {len(d['differing_files'])} of {files} files" if files > 1 else ""
+        differ = d.get("differing_files")  # None unless both builds left files
+        where = f", {len(differ)} of {files} files" if differ and files > 1 else ""
         same = {True: "yes" + of, False: f"no ({count}{where})", None: "no product"}[d["identical"]]
         rows.append(f"| {d['project']} | `{d['target']}` | {d['exit'][0]}, {d['exit'][1]} | "
                     f"{d['seconds'][0]:.0f}, {d['seconds'][1]:.0f} | {peak:.1f} GiB | {size} | {same} | `{d['compiler_sha256'][:12]}` |")
@@ -448,7 +462,7 @@ def main(argv):
                         if run["rc"]:
                             print(f"{n} {' '.join(target)} run {i}: exit {run['rc']}\n{run['log']}", file=sys.stderr)
                     differing = None
-                    if runs[0]["sum"] and runs[1]["sum"] and runs[0]["sum"] != runs[1]["sum"]:
+                    if runs[0]["sum"] and runs[1]["sum"] and differing_files(runs[0]["files"], runs[1]["files"]):
                         one, two = runs[0]["files"], runs[1]["files"]
                         paths = differing_files(one, two)
                         o = d.box([(vol[1]["p"], "/p1", True), (vol[2]["p"], "/p2", True)], CMP, argv=paths, check=False)
