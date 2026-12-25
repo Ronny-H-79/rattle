@@ -1261,8 +1261,10 @@ fn a_successful_proof_says_what_was_taken_on_trust_and_what_was_proved_alone() {
     let library = run(r#","alone":["spare","low"]"#);
     assert!(library.contains("spare, low") && library.contains("only on a whole program"), "{library}");
     assert!(!library.contains("assumptions"), "{library}");
-    let bad = run(r#","assumed":[null]"#);
-    assert!(bad.contains("did not tell what is proved"), "{bad}");
+    for fields in [r#","assumed":[null]"#, r#","assumed_may_lack":"true""#, r#","alone":"spare""#] {
+        let bad = run(fields);
+        assert!(bad.contains("did not tell what is proved"), "{fields}: {bad}");
+    }
     let plain = run("");
     assert!(plain.contains("The proof run ended: proved (") && !plain.contains("taken on trust"), "{plain}");
 }
