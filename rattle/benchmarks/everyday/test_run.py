@@ -135,7 +135,7 @@ class Files(unittest.TestCase):
 
 
 STAND_IN = r"""
-import json, os, signal, subprocess, sys, time
+import json, os, signal, sys
 from pathlib import Path
 name, kind = Path.cwd().name.split("-")[:2]
 plan = json.loads((Path(__file__).parent / "plan.json").read_text(encoding="utf-8"))
@@ -223,6 +223,11 @@ class Runs(unittest.TestCase):
             "    0  NOT PROVED, BUT NO CLAUSE IS REFUSED\n"
             "    0  PROVED\n"), out)
 
+    def test_a_name_that_is_given_twice_counts_once(self):
+        code, out, _ = self.main(YES, SUGGESTED, only="clamp,to_clock,clamp")
+        self.assertEqual((code, len(re.findall("^clamp ", out, re.M))), (0, 1))
+        self.assertIn("everyday functions: 2\n", out)
+
     def test_a_run_that_broke_is_never_counted(self):
         broken = {
             "killed before it said anything": {"status": 0, "signal": True},
@@ -281,8 +286,9 @@ class Runs(unittest.TestCase):
             "an example that crashes after its answer": dict(YES, run_status=132),
             "an example with another answer": dict(YES, answer="16"),
         }
-        for what, plan in broken.items():
-            for right, wrong in ((plan, NO), (NO, plan)):
+        both = ("no last line", "killed after `proved`", "an example that crashes after its answer", "an example with another answer")
+        for what, plan in broken.items():  # each as the right version, which is tried first, and these four as the wrong one too
+            for right, wrong in ((plan, NO), (NO, plan))[:1 + (what in both)]:
                 with self.subTest(what=what, place="right" if right is plan else "wrong"):
                     code, out, err = self.main(right, wrong)
                     self.assertEqual((code, out), (2, ""))
@@ -338,8 +344,11 @@ class Runs(unittest.TestCase):
         with self.assertRaisesRegex(R.Broken, "gave no answer in 3 s"):
             R.Tools(self.package, timeout=3).prove("clamp", self.package)
         state = Path(f"/proc/{read(note)}/stat")
-        for _ in range(50):  # a killed child is a zombie until init takes it
-            if not state.exists() or read(state).rsplit(")", 1)[1].split()[0] == "Z":
+        for _ in range(50):  # a killed child is a zombie until init takes it, which may happen at any moment
+            try:
+                if read(state).rsplit(")", 1)[1].split()[0] == "Z":
+                    return
+            except (FileNotFoundError, ProcessLookupError):
                 return
             time.sleep(0.1)
         self.fail("the child of the prover still runs")

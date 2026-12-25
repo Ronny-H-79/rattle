@@ -264,7 +264,7 @@ def main(argv=None):
     args = ap.parse_args(argv)
     results = {}
     try:
-        chosen = args.only.split(",") if args.only else names()
+        chosen = list(dict.fromkeys(args.only.split(","))) if args.only else names()  # a name given twice counts once
         calls = examples()
         for name in chosen:
             if name not in names() or name not in calls:
