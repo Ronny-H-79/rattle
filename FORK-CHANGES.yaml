@@ -589,7 +589,7 @@ files:
   - {"path": "rattle/library/core/src/slice.rt", "change": "edited", "why": "A failed index check names the length and the index, as Rust does (#125); `mod trimming` for `trim_prefix` and `trim_suffix` (#881)"}
   - {"path": "rattle/library/third_party/rust/core/src/panicking.rt", "change": "edited", "why": "`abort_bounds`: a panic message with two numbers in it, for bounds checks (#125)"}
   - {"path": "rattle/library/third_party/rust/alloc/src/vec/editing.rt", "change": "edited", "why": "`insert`, `remove`, `swap_remove` and `split_off` panic with Rust's words and numbers (#125)"}
-  - {"path": "rattle/tests/dialect/messages/messages.txt", "change": "edited", "why": "The one message that the default hook prints starts with `thread 'main' `"}
+  - {"path": "rattle/tests/dialect/messages/messages.txt", "change": "edited", "why": "The one message that the default hook prints starts with `thread 'main' `; the panics of the 128-bit operators, with their place (#380)"}
   - {"path": "rattle/tests/buffer_lists/src/main.rt", "change": "edited", "why": "`#![targets(\"x86_64-linux\")]`, so that a build for Windows refuses it: it calls `std::os::linux` sockets (`socket`, `bind`), which are raw Linux system calls."}
   - {"path": "rattle/tests/dialect/views/src/main.rs", "change": "edited", "why": "`#![targets(\"x86_64-linux\")]`, so that a build for Windows refuses it: it expects `/` as the path separator (`PathBuf::set_file_name` gives `winds/cover.svg`)."}
   - {"path": "rattle/tests/files/src/main.rt", "change": "edited", "why": "`#![targets(\"x86_64-linux\")]`, so that a build for Windows refuses it: it expects the Linux file mode bits (`100700`) that `mode(0o700)` gives."}
@@ -1360,7 +1360,20 @@ files:
   - {"path": "rattle/library/std/src/string.rt", "change": "edited", "why": "`mod capacity` and `mod lossy` for `try_reserve_exact` and `from_utf8_lossy_owned`; `mod box_str`, `mod byte_order` and `mod views` for collecting `Box<str>`, `from_utf16le`/`be` and their lossy forms, and `AsRef` of a `Drain` (#881); each collection's own `extend` says what it adds (#17)"}
   - {"path": "rattle/library/core/proofs/Sequences.antt", "change": "edited", "why": "A contract for what `extend`, `is_sorted_by`, `next_if_map` and an array iterator's slices give (#17)"}
   - {"path": "rattle/library/core/proofs/Sequences/Array.antt", "change": "edited", "why": "A contract for what `extend`, `is_sorted_by`, `next_if_map` and an array iterator's slices give (#17)"}
-  - {"path": "rattle/library/core/src/lib.rt", "change": "edited", "why": "A contract for what `extend`, `is_sorted_by`, `next_if_map` and an array iterator's slices give (#17)"}
+  - {"path": "rattle/library/core/src/lib.rt", "change": "edited", "why": "A contract for what `extend`, `is_sorted_by`, `next_if_map` and an array iterator's slices give (#17); `wide_operators`, the operators on 128 bits that say where they failed (#380)"}
+  - {"path": "rattle/compiler/elaborate/src/emit/location.rt", "change": "edited", "why": "`Locations::has`: whether a span has a location to pass (#380)"}
+  - {"path": "rattle/compiler/elaborate/src/walk/operations.rt", "change": "edited", "why": "A checked operator on 128 bits says where it failed: it calls the `#[track_caller]` function in `core::wide_operators` (#380)"}
+  - {"path": "rattle/compiler/types/src/lang/location.rt", "change": "edited", "why": "`located_operator`: the function that such an operator calls (#380)"}
+  - {"path": "rattle/library/core/src/ops/add.rt", "change": "edited", "why": "The 128-bit impls call `core::wide_operators`, which has their bodies (#380)"}
+  - {"path": "rattle/library/core/src/ops/div.rt", "change": "edited", "why": "The 128-bit impls call `core::wide_operators`, which has their bodies (#380)"}
+  - {"path": "rattle/library/core/src/ops/mul.rt", "change": "edited", "why": "The 128-bit impls call `core::wide_operators`, which has their bodies (#380)"}
+  - {"path": "rattle/library/core/src/ops/neg.rt", "change": "edited", "why": "The 128-bit impls call `core::wide_operators`, which has their bodies (#380)"}
+  - {"path": "rattle/library/core/src/ops/rem.rt", "change": "edited", "why": "The 128-bit impls call `core::wide_operators`, which has their bodies (#380)"}
+  - {"path": "rattle/library/core/src/ops/shl.rt", "change": "edited", "why": "The 128-bit impls call `core::wide_operators`, which has their bodies (#380)"}
+  - {"path": "rattle/library/core/src/ops/shr.rt", "change": "edited", "why": "The 128-bit impls call `core::wide_operators`, which has their bodies (#380)"}
+  - {"path": "rattle/library/core/src/ops/sub.rt", "change": "edited", "why": "The 128-bit impls call `core::wide_operators`, which has their bodies (#380)"}
+  - {"path": "rattle/tests/dialect/messages/check.sh", "change": "edited", "why": "Runs the panics of the 128-bit operators (#380)"}
+  - {"path": "rattle/tests/dialect/messages/src/main.rs", "change": "edited", "why": "A panic of each 128-bit operator (#380)"}
   - {"path": "rattle/library/core/src/slice/sortedness.rt", "change": "edited", "why": "`is_sorted_by` and `is_sorted_by_key` say what they return (#17)"}
   - {"path": "rattle/library/std/proofs/Collections.antt", "change": "edited", "why": "Each collection's own `extend` says what it adds (#17)"}
   - {"path": "rattle/library/std/proofs/Invariants.antt", "change": "edited", "why": "Each collection's own `extend` says what it adds (#17)"}
