@@ -1240,6 +1240,35 @@ fn a_proof_that_is_done_or_that_did_not_say_clears_the_goals_and_says_why() {
 
 #[cfg(unix)]
 #[test]
+fn a_successful_proof_says_what_was_taken_on_trust_and_what_was_proved_alone() {
+    let mut editor = Editor::started(&PROVE, &[], &[("src/lib.rt", LIB)], "{}");
+    let mut run = |fields: &str| {
+        let line = finished("proved").replace(r#""message":null"#, &format!(r#""message":null{fields}"#));
+        write(&editor, "goals.jsonl", &line);
+        editor.tell("textDocument/didSave", "src/lib.rt", "}");
+        run_ends(&mut editor).join("\n")
+    };
+    let all = run(r#","assumed":["getpid","write"],"assumed_may_lack":true,"alone":["spare"]"#);
+    assert!(all.contains("proved up to assumptions") && all.contains("getpid, write"), "{all}");
+    assert!(all.contains("may omit foreign functions") && all.contains("Libraries proved alone: spare"), "{all}");
+    assert!(!all.contains("everything is proved"), "{all}");
+
+    let named = run(r#","assumed":["getpid"]"#);
+    assert!(named.contains("Foreign functions taken on trust: getpid.") && !named.contains("may omit"), "{named}");
+    // A macro can hide every foreign function, so there need not be any names.
+    let hidden = run(r#","assumed_may_lack":true"#);
+    assert!(hidden.contains("may omit foreign functions") && !hidden.contains("getpid"), "{hidden}");
+    let library = run(r#","alone":["spare","low"]"#);
+    assert!(library.contains("spare, low") && library.contains("only on a whole program"), "{library}");
+    assert!(!library.contains("assumptions"), "{library}");
+    let bad = run(r#","assumed":[null]"#);
+    assert!(bad.contains("did not tell what is proved"), "{bad}");
+    let plain = run("");
+    assert!(plain.contains("The proof run ended: proved (") && !plain.contains("taken on trust"), "{plain}");
+}
+
+#[cfg(unix)]
+#[test]
 fn a_goal_that_is_outside_the_workspace_or_has_no_text_is_not_shown() {
     let mut editor = Editor::started(&PROVE, &[], &[("src/lib.rt", LIB), ("goals.jsonl", "")], "{}");
     let lines = [
@@ -1284,7 +1313,7 @@ fn the_lines_of_the_page_are_read_and_what_is_not_understood_is_counted() {
     let example = page.split("```json\n").nth(1).unwrap().split("```").next().unwrap();
     let report = read(example);
     assert_eq!(report.skipped, 0);
-    assert_eq!(report.end, Some(("refused".to_owned(), None)));
+    assert_eq!(report.end, Some(crate::goals::Verdict::Refused));
     let [goal] = report.goals.as_slice() else { panic!("{report:?}") };
     assert_eq!((goal.status, goal.declaration.as_str(), goal.name.as_str()), (Status::Refused, "midpoint", "overflow_add-result"));
     assert_eq!((goal.file.as_str(), goal.line, goal.column), ("src/main.rt", 8, 5));
