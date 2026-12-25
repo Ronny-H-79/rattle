@@ -14,7 +14,8 @@
 //!   in an address value only the display name is encoded, never the
 //!   addr-spec: a value whose addr-spec is not ASCII is refused
 //!   (`Error::NonAsciiAddrSpec`), because an encoded-word must not
-//!   appear in an addr-spec (RFC 2047 section 5);
+//!   appear in an addr-spec (RFC 2047 section 5). A quoted display name is
+//!   encoded without its quotes and escapes, which are not part of the name;
 //! - An address value is one address: a comma, or an open quote, comment or
 //!   group, which would add or swallow a recipient, is refused;
 //! - No line of the output exceeds 998 bytes (RFC 5322 section 2.1.1);
@@ -355,13 +356,43 @@ fn encode_phrase(header: &'static str, value: &str) -> Result<String, Error> {
             if phrase.is_empty() {
                 Ok(value[i..].to_string())
             } else {
-                Ok(format!("{} {}", encoded_word(phrase), &value[i..]))
+                Ok(format!("{} {}", encoded_word(&unquoted(phrase)), &value[i..]))
             }
         }
         // Anything else has a non-ASCII addr-spec, which cannot be
         // written as an encoded-word (RFC 2047 section 5).
         _ => Err(Error::NonAsciiAddrSpec(header)),
     }
+}
+
+/// The text that the display name `phrase` stands for: a quoted-string
+/// without its quotes and escapes (RFC 5322 section 3.2.4), the rest as it is.
+/// A reader shows an encoded-word as it decodes, so quotes put inside one
+/// would be shown as part of the name. A comment keeps its text, where a quote
+/// is an ordinary character.
+fn unquoted(phrase: &str) -> String {
+    let (mut quoted, mut comments) = (false, 0usize);
+    let mut out = String::with_capacity(phrase.len());
+    let mut chars = phrase.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' if quoted => out.extend(chars.next()),
+            '\\' if comments > 0 => {
+                out.push(c);
+                out.extend(chars.next());
+            }
+            '"' if comments == 0 => quoted = !quoted,
+            _ => {
+                match c {
+                    '(' if !quoted => comments += 1,
+                    ')' if !quoted => comments = comments.saturating_sub(1),
+                    _ => {}
+                }
+                out.push(c);
+            }
+        }
+    }
+    out
 }
 
 /// Whether `value`, as it is written, stays one entry of a list of addresses

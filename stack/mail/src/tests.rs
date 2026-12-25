@@ -262,6 +262,31 @@ fn a_display_name_is_encoded_but_the_address_stays_as_is() {
 }
 
 #[test]
+fn a_quoted_display_name_is_encoded_without_its_quotes() {
+    // The quotes and escapes are how the name is written, not part of it: inside
+    // an encoded-word a reader would show them.
+    for (from, name) in [
+        ("\"Doe, J\u{f6}rg\" <j@example.com>", "Doe, J\u{f6}rg"),
+        ("\"J\u{f6}rg \\\"JD\\\" \\\\ Doe\" <j@example.com>", "J\u{f6}rg \"JD\" \\ Doe"),
+        ("\"J\u{f6}rg (work)\" <j@example.com>", "J\u{f6}rg (work)"),
+        ("Dr. \"J\u{f6}rg\" Doe <j@example.com>", "Dr. J\u{f6}rg Doe"),
+        // In a comment a quote is a character like any other.
+        ("J\u{f6}rg (\"JD\") <j@example.com>", "J\u{f6}rg (\"JD\")"),
+    ] {
+        let mut msg = basic_message();
+        msg.from = from.to_string();
+        let text = String::from_utf8(msg.build().unwrap()).unwrap();
+        let from_line = text.lines().find(|l| l.starts_with("From: ")).unwrap();
+        assert_eq!(from_line, format!("From: {} <j@example.com>", encoded_word(name)), "for {from}");
+    }
+    // An ASCII name keeps the quotes it was given: they are its syntax there.
+    let mut msg = basic_message();
+    msg.from = "\"Doe, Jane\" <jane@example.com>".to_string();
+    let text = String::from_utf8(msg.build().unwrap()).unwrap();
+    assert!(text.contains("From: \"Doe, Jane\" <jane@example.com>\r\n"), "got: {text}");
+}
+
+#[test]
 fn a_non_ascii_addr_spec_is_refused_not_encoded() {
     // RFC 2047 section 5: an encoded-word MUST NOT appear in an
     // addr-spec. A non-ASCII address therefore cannot be written as
