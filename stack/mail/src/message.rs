@@ -19,7 +19,9 @@
 //! - An address value is one address: a comma, or an open quote, comment or
 //!   group, which would add or swallow a recipient, is refused;
 //! - No line of the output exceeds 998 bytes (RFC 5322 section 2.1.1);
-//!   a line that cannot fit is refused with `Error::LineTooLong`;
+//!   a line that cannot fit is refused with `Error::LineTooLong`. A header
+//!   with an encoded-word is folded to lines of 76 characters (RFC 2047
+//!   section 2), as far as its spaces allow;
 //! - Text parts are quoted-printable (line breaks in the text become
 //!   CRLF line breaks), attachments are base64 wrapped at 76 characters
 //!   (RFC 2045);
@@ -37,6 +39,10 @@ use crate::encoding::{base64_wrapped, encoded_word, quoted_printable};
 
 /// The longest line RFC 5322 section 2.1.1 allows, excluding CRLF.
 pub const MAX_LINE: usize = 998;
+
+/// The longest line of a header with an encoded-word in it, excluding CRLF
+/// (RFC 2047 section 2). A space and the longest encoded-word just fit.
+const MAX_ENCODED_LINE: usize = 76;
 
 /// One attachment: a file named `filename`, of type `content_type`
 /// (for example `application/pdf`), with its raw `data`.
@@ -303,7 +309,8 @@ fn check_line(line: &str) -> Result<(), Error> {
 /// already have been checked for injection and encoded.
 fn push_line(out: &mut String, name: &'static str, value: &str) -> Result<(), Error> {
     let line = format!("{name}: {value}\r\n");
-    if line.len() <= MAX_LINE + 2 {
+    let limit = if value.contains("=?UTF-8?") { MAX_ENCODED_LINE } else { MAX_LINE };
+    if line.len() <= limit + 2 {
         out.push_str(&line);
         return Ok(());
     }

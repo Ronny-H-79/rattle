@@ -159,6 +159,35 @@ fn non_ascii_subject_becomes_an_encoded_word() {
 }
 
 #[test]
+fn a_header_with_encoded_words_is_folded_at_76_characters() {
+    // RFC 2047 section 2: a line with an encoded-word has at most 76 characters.
+    let mut msg = basic_message();
+    msg.subject = "Gr\u{fc}\u{df}e aus K\u{f6}ln ".repeat(10);
+    msg.to = (0..5).map(|n| format!("J\u{f6}rg {n} <joerg.{n}@example.com>")).collect();
+    let text = String::from_utf8(msg.build().unwrap()).unwrap();
+    let (head, _) = text.split_once("\r\n\r\n").unwrap();
+    for line in head.split("\r\n") {
+        assert!(line.len() <= 76, "{} characters: {line}", line.len());
+    }
+    // Unfolded, the fields are what they would be on one line.
+    let unfolded = head.replace("\r\n ", " ");
+    let to: Vec<String> =
+        (0..5).map(|n| format!("{} <joerg.{n}@example.com>", encoded_word(&format!("J\u{f6}rg {n}")))).collect();
+    assert!(unfolded.contains(&format!("\r\nTo: {}\r\n", to.join(", "))), "got: {head}");
+    assert!(unfolded.contains(&format!("\r\nSubject: {}\r\n", encoded_word(&msg.subject))), "got: {head}");
+    // A line of 76 is as long as it may be: one character more is folded.
+    for (letters, line) in [(49, "\r\nSubject: =?UTF-8?Q?"), (50, "\r\nSubject:\r\n =?UTF-8?Q?")] {
+        msg.subject = format!("{}\u{e9}", "x".repeat(letters));
+        let text = String::from_utf8(msg.build().unwrap()).unwrap();
+        assert!(text.contains(line), "with {letters} letters, got: {text}");
+    }
+    // A header in ASCII has the longer limit, and stays on one line up to it.
+    msg.subject = "plain words ".repeat(20);
+    let text = String::from_utf8(msg.build().unwrap()).unwrap();
+    assert!(text.contains(&format!("Subject: {}\r\n", msg.subject)), "got: {text}");
+}
+
+#[test]
 fn text_and_html_become_multipart_alternative() {
     let mut msg = basic_message();
     msg.html = Some("<p>Hello, Bob!</p>".to_string());

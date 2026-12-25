@@ -29,7 +29,7 @@ Do not use this crate to send credentials across an untrusted network. For anyth
 - No line of a built message exceeds **998 bytes** (RFC 5322 §2.1.1). A header that cannot be folded within this limit is refused with `MessageError::LineTooLong`.
 - Quoted-printable lines wrap at **76 characters** with a soft break.
 - Base64 attachment lines wrap at **76 characters** (RFC 2045 §6.8).
-- Encoded-words are at most **75 characters** (RFC 2047); longer text is split into several encoded-words.
+- Encoded-words are at most **75 characters** (RFC 2047); longer text is split into several encoded-words, and a header that has one is folded at its spaces to lines of at most **76 characters**.
 - SMTP reply lines are at most **512 bytes**.
 
 ## Example
