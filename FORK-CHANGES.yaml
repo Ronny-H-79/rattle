@@ -1081,6 +1081,8 @@ files:
   - {"path": "antt/crates/antt-lsp/src/server.rs", "change": "edited", "why": "Ignore document notifications after shutdown"}
   - {"path": "antt/crates/antt-lsp/src/tests.rs", "change": "edited", "why": "Test a late didOpen after shutdown"}
   - {"path": "rattle/compiler/backend/tests/steps.sh", "change": "edited", "why": "`front` passes `--lossy-casts`, since `build --unproved` keeps the low bits of each `as` and the steps do so only when told"}
+  - {"path": "rattle/compiler/backend/tests/steps.sh", "change": "edited", "why": "Tests of what `--opt-functions` and `--opt-passes` refuse, and that a limit above every hash changes no byte (#140)"}
+  - {"path": "rattle/tests/config/builds.sh", "change": "edited", "why": "A program also runs when `--opt-functions 0` lets the MIR optimizer treat no function (#140)"}
   - {"path": "rattle/compiler/backend/README.md", "change": "edited", "why": "The steps give the executable of `build --unproved --baseline` only with `--lossy-casts` for each crate"}
   - {"path": "antt/crates/antt-appendvec/src/reserve.rs", "change": "edited", "why": "Reserve address space by growing the memory on WebAssembly, which has no mmap"}
   - {"path": "antt/kernels/judge/src/raw.rs", "change": "edited", "why": "Reserve address space by growing the memory on WebAssembly, which has no mmap"}
@@ -1108,6 +1110,14 @@ files:
   - {"path": "antt/crates/antt-tree/src/bytes.rs", "change": "edited", "why": "Decode a bool from 0 and 1 alone (anthropics/rattle#1623)"}
   - {"path": "antt/crates/antt-tree/tests/tree.rs", "change": "edited", "why": "Test that no other byte decodes as a bool (anthropics/rattle#1623)"}
   - {"path": "rattle/docs/GUIDE.md", "change": "edited", "why": "A section for people who come from Rust: where Cargo.toml, crates.io, cargo test, overflow checks and contract syntax differ in the first hour"}
+  - {"path": "rattle/compiler/backend/passes/optimize/src/heuristics/budget.rt", "change": "edited", "why": "The limits on the functions and on the kinds of step (#140)"}
+  - {"path": "rattle/compiler/backend/passes/optimize/src/heuristics/advisor.rt", "change": "edited", "why": "No inlining, and no pass, past those limits (#140)"}
+  - {"path": "rattle/compiler/backend/passes/optimize/src/worker.rt", "change": "edited", "why": "Each pass has a rank, which the limit counts (#140)"}
+  - {"path": "rattle/compiler/backend/build/src/config.rt", "change": "edited", "why": "`Config::limiting` sets those limits (#140)"}
+  - {"path": "rattle/compiler/backend/build/src/fallbacks.rt", "change": "edited", "why": "A note names the function at the limit (#140)"}
+  - {"path": "rattle/compiler/backend/build/src/generate.rt", "change": "edited", "why": "Adds that note (#140)"}
+  - {"path": "rattle/compiler/cli/src/arguments.rt", "change": "edited", "why": "`--opt-functions` and `--opt-passes`, which hold the MIR optimizer to part of a program to find what broke it (#140)"}
+  - {"path": "rattle/compiler/cli/rattle/src/config.rt", "change": "edited", "why": "Gives those limits to the backend (#140)"}
   - {"path": "antt/crates/antt-cli/src/lib.rs", "change": "edited", "why": "A parse refusal of a file reached through a symbolic link quotes none of its text (#243)"}
   - {"path": "antt/crates/antt-elab/src/fillings.rs", "change": "edited", "why": "A parse refusal of a file reached through a symbolic link quotes none of its text (#243)"}
   - {"path": "antt/crates/antt-elab/src/ide.rs", "change": "edited", "why": "A parse refusal of a file reached through a symbolic link quotes none of its text (#243)"}
