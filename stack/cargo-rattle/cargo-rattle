@@ -5823,7 +5823,7 @@ def cmd_uninstall(args):
 
 IS_WINDOWS = os.name == "nt"
 RELEASES = "https://github.com/rattle-foundation/rattle/releases"
-INSTALL_PAGE = "https://rattle-foundation.github.io/install/"
+INSTALL_PAGE = "https://rattlefoundation.org/install/"
 # The name of each package on the release page. A test keeps every message and every page of this folder to it.
 LINUX_PACKAGE = "rattle-x86_64-linux.tar.xz"
 WINDOWS_PACKAGE = "rattle-x86_64-windows.zip"
@@ -13203,7 +13203,7 @@ def _doctor_check_arch():
     return "ok", "Architecture", label, None
 
 
-_INSTALL_URL = "https://rattle-foundation.github.io/install/"
+_INSTALL_URL = "https://rattlefoundation.org/install/"
 # Proofs run on Linux only; on Windows the way there is WSL.
 _WSL_FIX = ("proofs need Linux: run `wsl --install` in PowerShell, unpack the Linux compiler package "
             "from %s inside it, and run cargo rattle there" % _INSTALL_URL)
@@ -16492,7 +16492,7 @@ def install_toolchain(name, source, sha256, force, size=None, sha512=None, recor
 # GitHub, in the release of the same tag, with a SHA256SUMS beside them. Both come over https,
 # and both have to agree on the sha256 of a file, as the install scripts of the site demand.
 
-RELEASES_SITE = "https://rattle-foundation.github.io"
+RELEASES_SITE = "https://rattlefoundation.org"
 RELEASES_DOWNLOAD = RELEASES + "/download"
 RELEASES_PAGE = RELEASES + "/tag"
 MOST_RELEASES_FILE = 1 << 20  # bytes of releases.json and of a SHA256SUMS
