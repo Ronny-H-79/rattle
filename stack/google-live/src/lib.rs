@@ -223,11 +223,18 @@ fn tokens() -> Result<Tokens, String> {
     }
 }
 
+/// The `Authorization` of a token, for a client that takes no reason when there is none: the reason goes to `why`.
+fn header_or_why(token: Result<Token, google::Error>, why: &mut impl std::io::Write) -> Option<String> {
+    // A reason that can't be written has nowhere else to go.
+    let token = token.map_err(|error| writeln!(why, "        no token: {error}"));
+    token.ok().map(|token| token.header())
+}
+
 /// Reads the secret that the caller made. Neither value is printed.
 fn check_secret(name: &str) -> Result<(), String> {
     let expected = SecretValue::from_string(env("GOOGLE_SECRET_VALUE")?).map_err(|error| error.to_string())?;
     let tokens = tokens()?;
-    let source = move || tokens.get().ok().map(|token| token.header());
+    let source = move || header_or_why(tokens.get(), &mut std::io::stderr());
     let config = GcpConfig::renewed("https://secretmanager.googleapis.com", &env("GOOGLE_CLOUD_PROJECT")?, source);
     let client = GcpClient::with_options(config, Options { tls: Some(roots()?), ..Options::default() });
     for version in ["latest", "1"] {
@@ -274,6 +281,14 @@ mod tests {
         });
         assert!(removed);
         assert_eq!(result, Err("check; then remove".to_string()));
+    }
+
+    #[test]
+    fn why_there_is_no_token_is_said() {
+        let mut why = Vec::new();
+        let none = Err(google::Error::NoToken("the metadata server answered 403".into()));
+        assert_eq!(header_or_why(none, &mut why), None);
+        assert!(String::from_utf8_lossy(&why).contains("answered 403"));
     }
 
     #[test]

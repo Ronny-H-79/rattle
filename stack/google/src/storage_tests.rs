@@ -282,6 +282,33 @@ fn many_threads_fetch_one_token() {
     assert_eq!(count.load(Ordering::SeqCst), 1);
 }
 
+#[test]
+fn a_slow_source_does_not_hold_up_a_token_that_still_works() {
+    let (entered, asking) = std::sync::mpsc::channel();
+    let (answer, answers) = std::sync::mpsc::channel::<()>();
+    let answers = Mutex::new(answers);
+    let count = AtomicU64::new(0);
+    let tokens = Arc::new(Tokens::new(move || {
+        let n = count.fetch_add(1, Ordering::SeqCst) + 1;
+        if n == 2 {
+            entered.send(()).unwrap();
+            let _ = answers.lock().unwrap().recv();
+        }
+        // The first one is due for renewal at once, and still works.
+        Ok((Token::new(&format!("token-{n}"))?, Duration::from_secs(if n == 1 { 60 } else { 3600 })))
+    }));
+    assert_eq!(tokens.get(), Token::new("token-1"));
+    let of_renewer = tokens.clone();
+    let renewer = std::thread::spawn(move || of_renewer.get());
+    asking.recv_timeout(Duration::from_secs(10)).unwrap();
+    let (got, other) = std::sync::mpsc::channel();
+    let of_other = tokens.clone();
+    std::thread::spawn(move || got.send(of_other.get()));
+    assert_eq!(other.recv_timeout(Duration::from_secs(10)), Ok(Token::new("token-1")));
+    answer.send(()).unwrap();
+    assert_eq!(renewer.join().unwrap(), Token::new("token-2"));
+}
+
 /// A source that gives `token-1`, which lasts `lasts` seconds, and fails from then on until `back` is asked.
 fn failing(lasts: u64) -> (Tokens, Arc<AtomicU64>) {
     let count = Arc::new(AtomicU64::new(0));

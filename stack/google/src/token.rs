@@ -8,7 +8,7 @@ use client::request::Request;
 use client::Options;
 use json::Value;
 use std::fmt;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::{Duration, Instant};
 
 /// A token with less time left than this is replaced. The metadata server gives out the same token until it has five
@@ -64,12 +64,14 @@ struct Held {
 pub struct Tokens {
     source: Source,
     current: Mutex<Option<Held>>,
+    /// Held by the one caller that asks the source.
+    asking: Mutex<()>,
 }
 
 impl Tokens {
     /// From a function that gets a new token and says how long it lasts.
     pub fn new(source: impl Fn() -> Result<(Token, Duration), Error> + Send + Sync + 'static) -> Tokens {
-        Tokens { source: Box::new(source), current: Mutex::new(None) }
+        Tokens { source: Box::new(source), current: Mutex::new(None), asking: Mutex::new(()) }
     }
 
     /// One token that the caller got, such as from `gcloud auth print-access-token`. It is not renewed.
@@ -89,26 +91,36 @@ impl Tokens {
         Tokens::new(move || ask(&url))
     }
 
-    /// The token to use now. If it cannot be renewed, the old one is given until it ends.
+    /// The token to use now. If it cannot be renewed, the old one is given until it ends. One caller at a time asks
+    /// the source; the others get the old token meanwhile, and wait only if there is none.
     pub fn get(&self) -> Result<Token, Error> {
-        // Held while a new one is fetched, so that many threads fetch one. A panic leaves the old one or none.
-        let mut current = self.current.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(held) = &*current {
-            let now = Instant::now();
-            let left = held.end.saturating_duration_since(now);
-            if left >= RENEW || (!left.is_zero() && held.not_before.is_some_and(|at| now < at)) {
-                return Ok(held.token.clone());
+        if let Some(token) = self.good() {
+            return Ok(token);
+        }
+        let _asking = match self.asking.try_lock() {
+            Ok(asking) => asking,
+            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+            Err(TryLockError::WouldBlock) => {
+                if let Some(held) = self.current().as_ref().filter(|held| held.end > Instant::now()) {
+                    return Ok(held.token.clone());
+                }
+                self.asking.lock().unwrap_or_else(PoisonError::into_inner)
             }
+        };
+        // Whoever had the lock before may have brought one.
+        if let Some(token) = self.good() {
+            return Ok(token);
         }
         let asked = Instant::now();
         match (self.source)() {
             Ok((token, lasts)) => {
                 // A time that the clock cannot hold is as good as none: the next call fetches again.
-                *current = asked.checked_add(lasts).map(|end| Held { token: token.clone(), end, not_before: None });
+                *self.current() = asked.checked_add(lasts).map(|end| Held { token: token.clone(), end, not_before: None });
                 Ok(token)
             }
             Err(error) => {
                 let now = Instant::now();
+                let mut current = self.current();
                 match current.as_mut().filter(|held| held.end > now) {
                     Some(held) => {
                         held.not_before = now.checked_add(RETRY);
@@ -120,10 +132,24 @@ impl Tokens {
         }
     }
 
+    /// The held token, if it needs no renewal now.
+    fn good(&self) -> Option<Token> {
+        let current = self.current();
+        let held = current.as_ref()?;
+        let now = Instant::now();
+        let left = held.end.saturating_duration_since(now);
+        (left >= RENEW || (!left.is_zero() && held.not_before.is_some_and(|at| now < at))).then(|| held.token.clone())
+    }
+
+    /// Never held while the source is asked. A panic leaves the old token or none.
+    fn current(&self) -> MutexGuard<'_, Option<Held>> {
+        self.current.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// Forgets `refused`, unless another thread has replaced it already. It can end early: the account's keys were
     /// changed, or the machine slept and its clock with it.
     pub fn forget(&self, refused: &Token) {
-        let mut current = self.current.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut current = self.current();
         if current.as_ref().is_some_and(|held| &held.token == refused) {
             *current = None;
         }
