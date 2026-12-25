@@ -362,6 +362,10 @@ fn encode_phrase(header: &'static str, value: &str) -> Result<String, Error> {
             let phrase = value[..i].trim();
             if phrase.is_empty() {
                 Ok(value[i..].to_string())
+            } else if phrase.is_ascii() {
+                // Only a space that `trim` took off was outside ASCII. The name is
+                // written as it is, and there its quotes are syntax.
+                Ok(format!("{phrase} {}", &value[i..]))
             } else {
                 Ok(format!("{} {}", encoded_word(&unquoted(phrase)), &value[i..]))
             }

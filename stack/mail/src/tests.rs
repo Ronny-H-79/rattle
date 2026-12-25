@@ -308,11 +308,14 @@ fn a_quoted_display_name_is_encoded_without_its_quotes() {
         let from_line = text.lines().find(|l| l.starts_with("From: ")).unwrap();
         assert_eq!(from_line, format!("From: {} <j@example.com>", encoded_word(name)), "for {from}");
     }
-    // An ASCII name keeps the quotes it was given: they are its syntax there.
-    let mut msg = basic_message();
-    msg.from = "\"Doe, Jane\" <jane@example.com>".to_string();
-    let text = String::from_utf8(msg.build().unwrap()).unwrap();
-    assert!(text.contains("From: \"Doe, Jane\" <jane@example.com>\r\n"), "got: {text}");
+    // An ASCII name keeps the quotes it was given: they are its syntax there. That
+    // goes for one with a no-break space around it too, which is not written.
+    for from in ["\"Doe, Jane\" <jane@example.com>", "\u{a0}\"Doe, Jane\"\u{a0}<jane@example.com>"] {
+        let mut msg = basic_message();
+        msg.from = from.to_string();
+        let text = String::from_utf8(msg.build().unwrap()).unwrap();
+        assert!(text.contains("From: \"Doe, Jane\" <jane@example.com>\r\n"), "got: {text}");
+    }
 }
 
 #[test]
