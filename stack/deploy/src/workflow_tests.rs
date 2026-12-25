@@ -26,25 +26,64 @@ fn every_action_is_pinned_to_a_commit() {
     }
 }
 
+/// The first line of a script that holds an expression. A script is what follows `run:`, on its line or indented
+/// under it, whichever block mark it has. A `#` there is part of the script, so no line is left out. A `run:` with
+/// nothing after it is not a script: `secrets.yml` names a job so.
+fn expression_in_a_script(text: &str) -> Option<&str> {
+    let mut script = None;
+    for line in text.lines() {
+        let depth = line.len() - line.trim_start().len();
+        if script.is_some_and(|s| depth <= s && !line.trim().is_empty()) {
+            script = None;
+        }
+        let key = line.trim_start().trim_start_matches("- ");
+        if key.strip_prefix("run:").is_some_and(|value| !value.trim().is_empty()) {
+            script = Some(line.len() - key.len());
+        }
+        if script.is_some() && line.contains("${{") {
+            return Some(line);
+        }
+    }
+    None
+}
+
 #[test]
 fn a_run_line_never_holds_an_expression() {
     // `${{ ... }}` in a script is pasted into it before the shell reads it.
     for (name, text) in WORKFLOWS {
-        let mut block = None;
-        for line in lines(text) {
-            let depth = line.len() - line.trim_start().len();
-            if block.is_some_and(|b| depth <= b && !line.trim().is_empty()) {
-                block = None;
-            }
-            let key = line.trim_start().trim_start_matches("- ");
-            if block.is_some() || key.starts_with("run:") {
-                assert!(!line.contains("${{"), "{name}: {line}");
-            }
-            if key == "run: |" {
-                block = Some(line.len() - key.len());
-            }
-        }
+        assert_eq!(expression_in_a_script(text), None, "{name}");
     }
+}
+
+#[test]
+fn an_expression_is_found_under_every_block_mark() {
+    for mark in ["|", "|-", "|+", ">", ">-", "|2"] {
+        let step = format!("      - run: {mark}\n          # tag\n          echo ${{{{ github.ref_name }}}}\n");
+        assert_eq!(expression_in_a_script(&step), Some("          echo ${{ github.ref_name }}"), "{mark}");
+    }
+    let after = "      - run: |-\n          true\n        env:\n          TOKEN: ${{ github.token }}\n";
+    assert_eq!(expression_in_a_script(after), None);
+}
+
+#[test]
+fn the_registry_workflows_build_and_push_an_image() {
+    for name in ["registry.yml", "registry-proved.yml"] {
+        let text = WORKFLOWS.iter().find(|(n, _)| *n == name).map_or("", |(_, text)| text);
+        for start in ["docker build ", "docker push \"$IMAGE:$GITHUB_REF_NAME\"", "packages: write "] {
+            assert!(lines(text).any(|l| l.contains(start)), "{name}: {start}");
+        }
+        assert!(lines(text).any(|l| l.contains("| docker login ghcr.io ")), "{name}");
+    }
+}
+
+#[test]
+fn the_secrets_workflow_hands_the_secret_to_the_program() {
+    let text = include_str!("../github/secrets.yml");
+    let hands = |step: &str| {
+        lines(step).any(|l| l.trim() == "API_KEY: ${{ secrets.API_KEY }}")
+            && lines(step).any(|l| l.trim() == "run: '\"target/prove/bin/$PROGRAM\"'")
+    };
+    assert!(text.split("\n      - ").any(hands));
 }
 
 #[test]
