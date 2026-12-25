@@ -165,7 +165,7 @@ fn goal(line: &Value) -> Option<Goal> {
 fn values(line: &Value) -> Option<(&'static str, String)> {
     let entry = line.get("broken_by")?;
     let heading = match (entry.get("how")?.as_str()?, entry.get("ran")) {
-        ("fits", Some(Value::Null)) => "Values from the prover (not run)",
+        ("fits", Some(Value::Null)) => "Values from the prover (no run to report)",
         ("ran", Some(run)) => match run.get("outcome")?.as_str()? {
             "returned" => match run.get("holds")? {
                 Value::Bool(false) => "The postcondition failed for this call",
