@@ -38,10 +38,8 @@ jobs:
           ref: ${{ github.event.pull_request.base.sha }}
           # With the contents of all files: `--remerge-diff` in no_secrets.py makes files of its own for
           # a conflict, and a clone without contents asks GitHub for them, which has never seen them.
+          # No `sparse-checkout` either: with it, the action clones without contents by itself.
           fetch-depth: 0
-          sparse-checkout: |
-            /.github/
-          sparse-checkout-cone-mode: false
           persist-credentials: false
       - name: Fetch the change's commits as data
         if: ${{ github.event_name == 'pull_request' }}
