@@ -56,6 +56,8 @@ pub struct Goal {
     pub declaration: String,
     pub name: String,
     pub message: String,
+    /// A heading and the explanation in the user's names from `cargo rattle prove`.
+    values: Option<(&'static str, String)>,
     pub file: String,
     /// From 1, and the column in characters from 1.
     pub line: usize,
@@ -148,6 +150,7 @@ fn goal(line: &Value) -> Option<Goal> {
         declaration: text(line, "declaration")?,
         name: text(line, "name")?,
         message: text(line, "message")?,
+        values: values(line),
         file: text(line, "file")?,
         line: number(line, "line")?,
         column: number(line, "column")?,
@@ -155,6 +158,28 @@ fn goal(line: &Value) -> Option<Goal> {
         notes,
         paste,
     })
+}
+
+/// Values that fit a goal need not occur in a run. Even a run can satisfy the
+/// postcondition. Keep the command's explanation, including any caveat.
+fn values(line: &Value) -> Option<(&'static str, String)> {
+    let entry = line.get("broken_by")?;
+    let heading = match (entry.get("how")?.as_str()?, entry.get("ran")) {
+        ("fits", Some(Value::Null)) => "Values from the prover (not run)",
+        ("ran", Some(run)) => match run.get("outcome")?.as_str()? {
+            "returned" => match run.get("holds")? {
+                Value::Bool(false) => "The postcondition failed for this call",
+                Value::Bool(true) => "The postcondition held for this call",
+                Value::Null => "The postcondition could not be evaluated for this call",
+                _ => return None,
+            },
+            "panicked" => "The call panicked",
+            "ended" => "The call ended with a failure",
+            _ => return None,
+        },
+        _ => return None,
+    };
+    Some((heading, text(entry, "text")?))
 }
 
 fn other(line: &Value) -> Option<Other> {
@@ -169,6 +194,9 @@ fn other(line: &Value) -> Option<Other> {
 pub fn hover(goal: &Goal) -> String {
     let fence = "`".repeat(3.max(longest_run(&goal.message) + 1));
     let mut text = format!("Goal `{}` of `{}` is {}.\n\n{fence}\n{}\n{fence}", goal.name, goal.declaration, goal.status.words(), goal.message);
+    if let Some((heading, explanation)) = &goal.values {
+        text.push_str(&format!("\n\n{heading}:\n\n{}", one_line(explanation)));
+    }
     if !goal.facts.is_empty() {
         text.push_str("\n\nWhat may be used:\n");
         for (name, claim) in &goal.facts {

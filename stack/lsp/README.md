@@ -91,6 +91,10 @@ lsp --goals cargo rattle prove --message-format json -- rattle mir ...
   "Add the answer of goal ... to proofs/Lib.antt" puts the answer that the compiler printed into that file of
   the crate that the line is in: the imports after its `mod` line, the rest at its end, or the whole text in a
   new file if the editor can make one. Only the first goal of a function has its answer printed.
+- Hover also shows the values that `cargo rattle prove` reports in the names of your code. Values that fit
+  the facts at a goal may never occur in the program. If you chose `--run-values`, hover distinguishes a
+  call that broke the postcondition from one that met it, one that could not be checked and one that failed
+  to return. The server never adds that flag. Use it only on trusted code: it runs functions of the package.
 - Like the check, the command comes from your editor's settings alone, and it writes to the workspace
   (`target/`).
 
