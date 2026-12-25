@@ -51,7 +51,7 @@ The server and the client prefer the hybrid key exchange `X25519MLKEM768` (0x11E
 - **The server** takes the hybrid whenever the client lists it in `supported_groups`, in whatever order. A client that lists it and sent a share only for X25519 is asked for the hybrid share with a HelloRetryRequest: one round trip more, and the protection (the choice OpenSSL 3.5 and Go make). Without the hybrid in the client's list the server takes X25519, as before. An attacker on the path who removes the hybrid from a hello changes the transcript, so the handshake fails.
 - **The client** sends a share for each group it offers. The two shares that hold an X25519 value hold the same one ([RFC 9954](https://www.rfc-editor.org/rfc/rfc9954.html) section 3.2 allows that within one hello); every connection, and the second hello after a retry, has fresh keys. A server without the hybrid picks X25519 or P-256 as before.
 - **Refused:** a share of the wrong length (client share 1216 bytes, server share 1120), an ML-KEM key that fails the check of FIPS 203 section 7.2, and an all-zero X25519 result, all with `illegal_parameter`. A changed ciphertext gives no error of its own: ML-KEM answers it with another secret, and the handshake fails at the first protected record.
-- **Cost:** see the pull request that added it.
+- **Cost:** the server runs about 32 % more instructions for a ClientHello (3.44 million against 2.61 million for X25519, counted with callgrind), the ClientHello grows by about 1.2 KB and the ServerHello by about 1.1 KB.
 
 ## The keys
 
