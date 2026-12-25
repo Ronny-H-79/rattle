@@ -73,12 +73,19 @@ pub struct Other {
     pub place: Option<(String, usize, usize)>,
 }
 
+/// What the last line says, including the limits of a successful proof.
+#[derive(Debug, PartialEq)]
+pub enum Verdict {
+    Proved { assumed: Vec<String>, may_lack: bool, alone: Vec<String> },
+    Refused,
+    Other(String),
+}
+
 #[derive(Debug, Default, PartialEq)]
 pub struct Report {
     pub goals: Vec<Goal>,
     pub others: Vec<Other>,
-    /// The `verdict` and `message` of the last line, if the report has one.
-    pub end: Option<(String, Option<String>)>,
+    pub end: Option<Verdict>,
     /// How many lines were not read: not JSON, or of a version or a reason that is not known.
     pub skipped: usize,
 }
@@ -104,15 +111,33 @@ pub fn read(report: &str) -> Report {
                 Some(other) => read.others.push(other),
                 None => read.skipped += 1,
             },
-            Some("prove-finished") => {
-                let verdict = line.get("verdict").and_then(Value::as_str);
-                let message = line.get("message").and_then(Value::as_str).map(str::to_owned);
-                read.end = verdict.map(|verdict| (verdict.to_owned(), message));
-            }
+            Some("prove-finished") => read.end = verdict(&line),
             _ => read.skipped += 1,
         }
     }
     read
+}
+
+fn verdict(line: &Value) -> Option<Verdict> {
+    let names = |key| match line.get(key) {
+        None => Some(Vec::new()),
+        Some(Value::Array(all)) => all.iter().map(|v| v.as_str().map(str::to_owned)).collect(),
+        _ => None,
+    };
+    Some(match line.get("verdict")?.as_str()? {
+        "proved" => {
+            let may_lack = line.get("assumed_may_lack").unwrap_or(&Value::Bool(false));
+            match (names("assumed"), may_lack, names("alone")) {
+                (Some(assumed), Value::Bool(may_lack), Some(alone)) => Verdict::Proved { assumed, may_lack: *may_lack, alone },
+                _ => Verdict::Other("the limits of the proof could not be read".to_owned()),
+            }
+        }
+        "refused" => Verdict::Refused,
+        other => Verdict::Other(match line.get("message").and_then(Value::as_str) {
+            Some(why) => format!("the run says {other}: {why}"),
+            None => format!("the run says {other}"),
+        }),
+    })
 }
 
 fn text(line: &Value, name: &str) -> Option<String> {
