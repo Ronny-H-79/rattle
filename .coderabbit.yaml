@@ -27,6 +27,9 @@ reviews:
   auto_review:
     enabled: true
     drafts: false
+    # The free plan has few reviews an hour, so each pull request gets one by
+    # itself. `@coderabbitai review` asks for another after new commits.
+    auto_incremental_review: false
     # Pull requests that are stacked on another branch are read too.
     base_branches:
       - ".*"
@@ -42,7 +45,8 @@ reviews:
       enabled: false
     resolve_merge_conflict:
       enabled: false
-  # CI checks titles and texts.
+  # CI checks titles and texts. The checks of our own only warn: they point a
+  # reader to a place, and a pull request can merge with a warning.
   pre_merge_checks:
     docstrings:
       mode: "off"
@@ -50,6 +54,43 @@ reviews:
       mode: "off"
     description:
       mode: "off"
+    custom_checks:
+      - name: Contract got weaker
+        mode: warning
+        instructions: |
+          Fail if a contract or a definition that a contract rests on (`.rt` files,
+          `specs/`) says less than before: an `ensures` dropped or loosened, a
+          `requires` added or made stronger, `#[total]` removed. Pass if the pull
+          request lists that change under `## Contracts`, or if there is none.
+          Name the file and the clause.
+      - name: New axiom or unproved code
+        mode: warning
+        instructions: |
+          Fail if the change adds `axiom`, `postulate`, `unproved`, `axioms = `,
+          `proved = False` or `--unproved` to code, proofs, build files or commands
+          and the text of the pull request does not name it and say why it is
+          sound. Pass if none is added, or if the word stands only in prose, in a
+          comment or in a test that expects a refusal.
+      - name: Bug fix without a test
+        mode: warning
+        instructions: |
+          Only for a pull request that fixes wrong behavior of code; pass for all
+          others. Fail if no test in the change, and none that the text names,
+          would fail without the fix. Say which behavior has no test.
+      - name: A check got looser
+        mode: warning
+        instructions: |
+          Fail if a test, planted bug, limit, lint or CI job is removed, skipped,
+          loosened or no longer started for files that it guarded, and the text
+          of the pull request does not say why the new form still catches what the
+          old one did. Pass if no check changes, or if checks are only added.
+      - name: Text claims more than was checked
+        mode: warning
+        instructions: |
+          Compare the text of the pull request and the changed documentation with
+          the runs that it names. Fail if a sentence says proved, tested, faster,
+          supported or fixed and goes further than those runs show. What stands
+          under "What I could not check" is not a claim. Quote the sentence.
   # CI runs these, or a style of our own holds.
   tools:
     clippy:
@@ -159,10 +200,15 @@ knowledge_base:
     filePatterns:
       - AGENTS.md
       - CONTRIBUTING.md
-      - .github/CODEOWNERS
-      - docs/project/MISTAKES.yaml
-      - docs/ci.md
-      - rattle/docs/THREAT_MODEL.md
+      # A name alone holds only for the folder that the file is in.
+      - files: .github/CODEOWNERS
+        applyTo: "**"
+      - files: docs/project/MISTAKES.yaml
+        applyTo: "**"
+      - files: docs/ci.md
+        applyTo: ".github/**,tools/**"
+      - files: rattle/docs/THREAT_MODEL.md
+        applyTo: "antt/**,rattle/**,x86-model/**"
       - skills/rattle/SKILL.md
       - skills/antt/SKILL.md
   learnings:
