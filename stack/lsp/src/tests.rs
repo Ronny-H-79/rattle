@@ -1371,6 +1371,36 @@ fn hover_has_the_goal_the_facts_and_what_the_compiler_said() {
 }
 
 #[test]
+fn hover_distinguishes_values_at_a_goal_from_a_run_of_the_program() {
+    let page = include_str!("../../cargo-rattle/PROVE-JSON.md");
+    let example = page.split("```json\n").nth(1).unwrap().lines().next().unwrap();
+    let shown = hover(&read(example).goals[0]);
+    assert!(shown.contains("Values from the prover (no run to report)"), "{shown}");
+    assert!(shown.contains("a = 2147483648, b = 2147483648") && shown.contains("an invariant or a `requires` is missing"), "{shown}");
+
+    let line = goal_line("src/lib.rt", 2, 5, "refused", "returns", false);
+    let show = |entry: &str| {
+        let with_values = format!(r#"{},"broken_by":{entry}}}"#, line.strip_suffix('}').unwrap());
+        hover(&read(&with_values).goals[0])
+    };
+    for (outcome, holds, expected) in [
+        ("returned", "false", "failed for this call"),
+        ("returned", "true", "held for this call"),
+        ("returned", "null", "could not be evaluated"),
+        ("panicked", "null", "call panicked"),
+        ("ended", "null", "call ended with a failure"),
+    ] {
+        let shown = show(&format!(r#"{{"how":"ran","ran":{{"outcome":"{outcome}","holds":{holds}}},"text":"I ran `f(0)`."}}"#));
+        assert!(shown.contains(expected) && shown.contains("`` I ran `f(0)`. ``"), "{shown}");
+        assert!(!shown.contains("no run to report"), "{shown}");
+    }
+    let plain = hover(&read(&line).goals[0]);
+    for entry in ["null", r#"{"how":"ran","ran":null,"text":"no run"}"#, r#"{"how":"unknown","text":"unknown"}"#] {
+        assert_eq!(show(entry), plain);
+    }
+}
+
+#[test]
 fn the_words_after_lsp_are_goals_and_a_check() {
     let words = |text: &str| text.split_whitespace().map(str::to_owned).collect::<Vec<_>>();
     let both = |text: &str| commands(&words(text));
