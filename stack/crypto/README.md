@@ -509,7 +509,7 @@ this folder, since a package's `specs/` and `proofs/` belong to its one crate an
 | `expand`, `derive_secret` (private) | With a label of 1 to 249 bytes: `specs.expand_label`, if also the context has at most 255 bytes and the output at most 8160, and `specs.derive_secret` for a 32-byte hash |
 | `extract`, `empty_hash` (private) | `specs.extract salt ikm`, and `specs.sha256 []` |
 | `EarlySecret::without_psk()` | `specs.early_secret` |
-| `EarlySecret::into_handshake(shared)` | `specs.handshake_secret early shared` |
+| `EarlySecret::into_handshake(shared)` | `specs.handshake_secret early shared`, for a shared secret of any length (32 bytes for X25519 and P-256, 64 for X25519MLKEM768) |
 | `HandshakeSecret::client_traffic(hash)`, `server_traffic(hash)` | `specs.client_handshake_traffic_secret`, `specs.server_handshake_traffic_secret` |
 | `HandshakeSecret::into_main()` | `specs.main_secret handshake` |
 | `MainSecret::client_traffic(hash)`, `server_traffic(hash)` | `specs.client_application_traffic_secret_0`, `specs.server_application_traffic_secret_0` |
@@ -594,7 +594,7 @@ What the record proof does not say:
 - **A new key is a new `Sealer` or `Opener`.** That a key update makes one, with the keys of `TrafficSecret::next`,
   and that nothing keeps using the old one, is the state machine's. The proof says that every new one starts at 0
   and that no counter of one object goes down.
-- **The handshake's order, X25519 and P-256, certificates, the transcript hash, the `Finished` check,** and that the
+- **The handshake's order, X25519, ML-KEM and P-256, how the two secrets of the hybrid are joined, certificates, the transcript hash, the `Finished` check,** and that the
   peer sends the record type that it should are not proved. **Constant time and wiping** are not checked either.
 
 Every function of the record text that has a contract ends and never panics (`#[total]`), whatever bytes it is given.
@@ -912,7 +912,10 @@ for `encapsulate`, new each time.
   **Nothing checks this by machine**: the folder has no constant-time tool. What was looked at, once, by hand: the
   optimized x86-64 build (rustc 1.100.1, opt-level 3) has no `div` or `idiv` instruction in a function of `mlkem768`
   or `sha3`. That says nothing about branches, about other compilers or targets, or about code inlined elsewhere.
-  Secrets are not wiped from memory.
+  Secrets are not wiped from memory, as in the rest of this crate. No test would catch a timing leak: an early return
+  on an unequal ciphertext, or a `/` in place of the multiplication, passes every one.
+- **No FIPS conformance is claimed.** The module follows FIPS 203 and passes the test vectors below; it has no
+  validation and no certificate.
 
 ### Tests
 
