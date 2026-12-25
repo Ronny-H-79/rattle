@@ -1109,8 +1109,8 @@ files:
   - {"path": "antt/editors/antt.tmLanguage.json", "change": "edited", "why": "Regenerate the TextMate rules for instance and instances"}
   - {"path": "rattle/library/alloc/src/vec/raw_parts.rt", "change": "edited", "why": "`Vec::into_raw_parts` (#21)"}
   - {"path": "rattle/library/third_party/rust/core/src/slice/nested.rt", "change": "edited", "why": "`as_chunks_unchecked` and `as_chunks_unchecked_mut` on slices (#21)"}
-  - {"path": "rattle/tests/library/raw_memory/unchecked.rs", "change": "edited", "why": "Run `into_raw_parts` and the unchecked chunks (#21)"}
-  - {"path": "rattle/tests/library/raw_memory/unchecked.stdout", "change": "edited", "why": "Their output (#21)"}
+  - {"path": "rattle/tests/library/raw_memory/unchecked.rs", "change": "edited", "why": "Run `into_raw_parts` and the unchecked chunks (#21); Runtime lines for get_disjoint_unchecked_mut in the unchecked program (unsafe calls to the unsafe method itself)"}
+  - {"path": "rattle/tests/library/raw_memory/unchecked.stdout", "change": "edited", "why": "Their output (#21); Three appended output lines from rustc for the new disjoint lines; no existing line changed"}
   - {"path": "rattle/library/core/src/iter/until.rt", "change": "edited", "why": "A `None` that ends a `collect` or a `sum` drops the source before what was made, as Rust does, where the whole iterator is consumed"}
   - {"path": "rattle/tests/dialect/README.md", "change": "edited", "why": "Say that `{:?}` of a `PhantomData` lacks the type's name (test added)"}
   - {"path": "antt/kernels/judge/src/cof.rs", "change": "edited", "why": "`equivalent` sees one connective over the same operands without the two implications, and registers the tests of that (#249, anthropics/rattle#105)"}
@@ -1481,3 +1481,6 @@ files:
   - {"path": "rattle/library/std/src/io/shared_stream.rt", "change": "edited", "why": "A formatted line that standard output could not take stays pending, as in Rust"}
   - {"path": "rattle/library/std/src/fmt/printing.rt", "change": "edited", "why": "Say that the text comes from a macro"}
   - {"path": "rattle/library/std/src/io/streams.rt", "change": "edited", "why": "Say that the bytes do not come from a macro"}
+  - {"path": "rattle/library/core/proofs/Sequences/Slice/Disjoint.antt", "change": "edited", "why": "Proof that the abort in get_disjoint_unchecked_mut is unreachable under its requires"}
+  - {"path": "rattle/library/core/tests/sequences/disjoint/src/lib.rt", "change": "edited", "why": "Caller ends_unchecked exercising get_disjoint_unchecked_mut beside ends"}
+  - {"path": "rattle/library/third_party/rust/core/src/slice/disjoint.rt", "change": "edited", "why": "Adds slice get_disjoint_unchecked_mut with a contract; it still checks indices and its abort is proved out of reach"}
