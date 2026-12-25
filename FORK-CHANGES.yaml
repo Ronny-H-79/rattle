@@ -1354,7 +1354,18 @@ files:
   - {"path": "rattle/library/std/src/string.rt", "change": "edited", "why": "`mod capacity` and `mod lossy` for `try_reserve_exact` and `from_utf8_lossy_owned`; `mod box_str`, `mod byte_order` and `mod views` for collecting `Box<str>`, `from_utf16le`/`be` and their lossy forms, and `AsRef` of a `Drain` (#881); each collection's own `extend` says what it adds (#17)"}
   - {"path": "rattle/library/core/proofs/Sequences.antt", "change": "edited", "why": "A contract for what `extend`, `is_sorted_by`, `next_if_map` and an array iterator's slices give (#17)"}
   - {"path": "rattle/library/core/proofs/Sequences/Array.antt", "change": "edited", "why": "A contract for what `extend`, `is_sorted_by`, `next_if_map` and an array iterator's slices give (#17)"}
-  - {"path": "rattle/library/core/src/lib.rt", "change": "edited", "why": "A contract for what `extend`, `is_sorted_by`, `next_if_map` and an array iterator's slices give (#17)"}
+  - {"path": "rattle/library/core/src/lib.rt", "change": "edited", "why": "A contract for what `extend`, `is_sorted_by`, `next_if_map` and an array iterator's slices give (#17); `wide_operators`, the operators on 128 bits that say where they failed (#380)"}
+  - {"path": "rattle/compiler/elaborate/src/emit/location.rt", "change": "edited", "why": "`Locations::has`: whether a span has a location to pass (#380)"}
+  - {"path": "rattle/compiler/elaborate/src/walk/operations.rt", "change": "edited", "why": "A checked operator on 128 bits says where it failed: it calls the `#[track_caller]` function in `core::wide_operators` (#380)"}
+  - {"path": "rattle/compiler/types/src/lang/location.rt", "change": "edited", "why": "`located_operator`: the function that such an operator calls (#380)"}
+  - {"path": "rattle/library/core/src/ops/add.rt", "change": "edited", "why": "The 128-bit impls call `core::wide_operators`, which has their bodies (#380)"}
+  - {"path": "rattle/library/core/src/ops/div.rt", "change": "edited", "why": "The 128-bit impls call `core::wide_operators`, which has their bodies (#380)"}
+  - {"path": "rattle/library/core/src/ops/mul.rt", "change": "edited", "why": "The 128-bit impls call `core::wide_operators`, which has their bodies (#380)"}
+  - {"path": "rattle/library/core/src/ops/neg.rt", "change": "edited", "why": "The 128-bit impls call `core::wide_operators`, which has their bodies (#380)"}
+  - {"path": "rattle/library/core/src/ops/rem.rt", "change": "edited", "why": "The 128-bit impls call `core::wide_operators`, which has their bodies (#380)"}
+  - {"path": "rattle/library/core/src/ops/shl.rt", "change": "edited", "why": "The 128-bit impls call `core::wide_operators`, which has their bodies (#380)"}
+  - {"path": "rattle/library/core/src/ops/shr.rt", "change": "edited", "why": "The 128-bit impls call `core::wide_operators`, which has their bodies (#380)"}
+  - {"path": "rattle/library/core/src/ops/sub.rt", "change": "edited", "why": "The 128-bit impls call `core::wide_operators`, which has their bodies (#380)"}
   - {"path": "rattle/library/core/src/slice/sortedness.rt", "change": "edited", "why": "`is_sorted_by` and `is_sorted_by_key` say what they return (#17)"}
   - {"path": "rattle/library/std/proofs/Collections.antt", "change": "edited", "why": "Each collection's own `extend` says what it adds (#17)"}
   - {"path": "rattle/library/std/proofs/Invariants.antt", "change": "edited", "why": "Each collection's own `extend` says what it adds (#17)"}
