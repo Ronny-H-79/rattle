@@ -316,6 +316,11 @@ fn a_quoted_display_name_is_encoded_without_its_quotes() {
         let text = String::from_utf8(msg.build().unwrap()).unwrap();
         assert!(text.contains("From: \"Doe, Jane\" <jane@example.com>\r\n"), "got: {text}");
     }
+    // Without them this name would be a second address.
+    let mut msg = basic_message();
+    msg.from = "\"Jane <eve@example.org>\"\u{a0}<j@example.com>".to_string();
+    let text = String::from_utf8(msg.build().unwrap()).unwrap();
+    assert!(text.contains("From: \"Jane <eve@example.org>\" <j@example.com>\r\n"), "got: {text}");
 }
 
 #[test]
