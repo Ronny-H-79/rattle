@@ -32,8 +32,10 @@ What is compared, and when:
 
 `results/` holds one run: `results.json` with every sample, and `tables.txt`. It is the Rattle preview 3 package (commit
 `5e4eded2ac55`) on an AMD EPYC 9B45 virtual machine, processors 60 to 63, 20 runs and 5 proofs of each package; the file
-records the versions, the processor and the load. The builds with mimalloc and the proofs come from a second start on the
-same machine a few minutes later (`diag_proof_run` in the file), because a mimalloc build failed in the first.
+records the versions, the processor and the load of the first start. The builds with mimalloc and the proofs come from a
+second start on the same machine a few minutes later (`diag_proof_run` in the file), because a mimalloc build failed in
+the first. For that second start the file has no load, no version of mimalloc (`mimalloc_lock`) and no output of those
+builds (`outputs`).
 
 ## Proved programs
 
