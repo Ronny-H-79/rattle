@@ -45,16 +45,17 @@ Its main function says how many bytes the first frame of a stream takes:
 pub extern "C" fn frame_len(data: &[u8]) -> usize
     ensures fits { result ≢ 0 → result ≤ length data.now }
     ensures value { (a : ℕ) → get_elem? data.now 0 ≡ Some a → result ≢ 0 → result ≡ a + 1 }
+    ensures whole { (a : ℕ) → get_elem? data.now 0 ≡ Some a → a < length data.now → result ≢ 0 }
     ensures cut { length data.now < 1 → result ≡ 0 }
 ```
 
 `cargo-rattle prove` checks this for every slice. As `#[total]` promises, the
-function always ends and never panics. A result other than 0 fits in the slice
-and is the length byte plus 1.
+function always ends and never panics. The result is the length byte plus 1 if
+the slice holds that many bytes, and otherwise 0.
 
-It doesn't prove more than the contract says. This one doesn't say that a
-complete frame gives a result other than 0, so a function that always returns 0
-would pass too. Read the contract, and not only the verdict.
+It doesn't prove more than the contract says. Without the clause `whole`, for
+example, a function that always returns 0 would pass too. So read the contract,
+and not only the verdict.
 
 Two limits remain:
 
@@ -108,7 +109,9 @@ That is the `None` in the second line of the output. Without the wrapper, a
 wrong index is outside of what is proved. In this build it meets the check that
 a build with no proof puts before each index, which ends the whole process with
 no Rust destructor run. With `--unchecked` it reads other memory and returns.
-[`test_from_rust.py`](../examples/from-rust/test_from_rust.py) shows both.
+[`test_from_rust.py`](../examples/from-rust/test_from_rust.py) shows both with
+the function `byte_at` in [`panic/`](../examples/from-rust/panic/src/lib.rt),
+which has the same `requires`.
 
 ## What is still awkward
 
