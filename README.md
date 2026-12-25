@@ -4,8 +4,8 @@
 
 <p align="center">
   <a href="#get-started"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/button-start-dark.svg"><img src="docs/images/readme/button-start-light.svg" height="36" alt="Get started"></picture></a>
-  <a href="rattle/docs/GUIDE.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/button-guide-dark.svg"><img src="docs/images/readme/button-guide-light.svg" height="36" alt="Guide"></picture></a>
-  <a href="antt/docs/first-proof.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/button-proof-dark.svg"><img src="docs/images/readme/button-proof-light.svg" height="36" alt="First proof"></picture></a>
+  <a href="https://docs.rattlefoundation.org/docs/guide"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/button-guide-dark.svg"><img src="docs/images/readme/button-guide-light.svg" height="36" alt="Guide"></picture></a>
+  <a href="https://docs.rattlefoundation.org/docs/first-proof"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/button-proof-dark.svg"><img src="docs/images/readme/button-proof-light.svg" height="36" alt="First proof"></picture></a>
   <a href="#platform-support"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/button-platforms-dark.svg"><img src="docs/images/readme/button-platforms-light.svg" height="36" alt="Platforms"></picture></a>
   <a href="#roadmap"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/button-roadmap-dark.svg"><img src="docs/images/readme/button-roadmap-light.svg" height="36" alt="Roadmap"></picture></a>
   <a href="https://discord.gg/AAUDYuWYb2"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/button-discord-dark.svg"><img src="docs/images/readme/button-discord-light.svg" height="36" alt="Discord"></picture></a>
@@ -56,7 +56,7 @@ docker run --rm ghcr.io/rattle-foundation/rattle:light cargo-rattle --version
 
 [How to use the images](https://github.com/rattle-foundation/containers) shows the way to a proof in a container and in GitHub Actions.
 
-Then write [your first proof](rattle/docs/FIRST-PROOF.md). The preview is early and nobody has audited it, so use it only on code that you trust.
+Then write [your first proof](https://docs.rattlefoundation.org/docs/first-proof). The preview is early and nobody has audited it, so use it only on code that you trust.
 
 For more practice, [Proofs All the Way Down](https://proofsallthewaydown.com/) by Justin Leitgeb is an independent book with exercises, solutions and proofs you can try in your browser.
 
