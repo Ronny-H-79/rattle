@@ -674,6 +674,19 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_ml_kem_message_is_the_third_draw_of_the_random_source_and_nothing_that_is_sent() {
+        let mut client = Client::hybrid();
+        let share = client.hybrid_share();
+        let mut conn = ServerConnection::new(Arc::new(config()), Box::new(Scripted::new(40)));
+        feed(&mut conn, &client.hello(), 1 << 20).unwrap();
+        // The draws are the server's random, the X25519 key and the message m of FIPS 203, algorithm 20, in this
+        // order. An m that is sent, such as the first draw, would give the ML-KEM secret to anybody who reads along.
+        let message: [u8; 32] = std::array::from_fn(|i| 43 + i as u8);
+        let (ciphertext, _) = crypto::mlkem768::encapsulate(share[..1184].try_into().unwrap(), &message).unwrap();
+        assert!(conn.output().windows(ciphertext.len()).any(|w| w == ciphertext));
+    }
+
     // ----- the HelloRetryRequest -----
 
     /// The types of the records in `bytes`.

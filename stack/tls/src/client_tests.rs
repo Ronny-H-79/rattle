@@ -1161,6 +1161,20 @@ mod tests {
     }
 
     #[test]
+    fn after_a_retry_request_with_only_a_cookie_the_server_may_still_pick_the_hybrid() {
+        let mut c = client();
+        let mut o = picks_the_hybrid();
+        o.retries = 1;
+        o.retry_group = None;
+        o.retry_cookie = Some(vec![7, 7]);
+        let mut f = Fake::new(o);
+        handshake_with(&mut c, &mut f, 1 << 20).unwrap();
+        assert_eq!(c.status(), Status::Connected { alpn: Some(b"h2".to_vec()) });
+        assert_eq!(f.client_finished, Some(true));
+        assert!(harness::retried(&c));
+    }
+
+    #[test]
     fn a_retry_request_for_the_hybrid_gets_a_second_hello_with_its_share_alone_and_finishes() {
         let mut c = asking();
         let first = c.output();
