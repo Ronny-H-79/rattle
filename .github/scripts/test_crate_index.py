@@ -928,6 +928,27 @@ def zip_cases():
         ("a-bzl-file-in-other-case", "zip-name-bazel", lambda: zip_bytes(base([entry(PREFIX + "/DEFS.BZL", b"x")]))),
         ("a-folder-named-build", "zip-name-bazel", lambda: zip_bytes(base([entry(PREFIX + "/src/build/lib.rt", b"x")]))),
         ("a-folder-entry-named-build", "zip-name-bazel", lambda: zip_bytes(base([entry(PREFIX + "/build/", b"", attr=FOLDER)]))),
+        ("a-git-folder", "zip-name-git", lambda: zip_bytes(base([entry(PREFIX + "/.git/config", b"x")]))),
+        ("a-git-folder-in-other-case", "zip-name-git", lambda: zip_bytes(base([entry(PREFIX + "/src/.GIT/config", b"x")]))),
+        ("a-git-folder-entry", "zip-name-git", lambda: zip_bytes(base([entry(PREFIX + "/.git/", b"", attr=FOLDER)]))),
+        ("a-file-named-git", "zip-name-git", lambda: zip_bytes(base([entry(PREFIX + "/.git", b"x")]))),
+        ("a-git-folder-by-its-short-name", "zip-name-git", lambda: zip_bytes(base([entry(PREFIX + "/GIT~1/config", b"x")]))),
+        ("a-gitmodules-file-by-its-short-name", "zip-name-git", lambda: zip_bytes(base([entry(PREFIX + "/d/GITMOD~1", b"x")]))),
+        ("a-gitmodules-file", "zip-name-git", lambda: zip_bytes(base([entry(PREFIX + "/.gitmodules", b"x")]))),
+        ("a-bare-repository", "zip-name-git", lambda: zip_bytes(base([entry(PREFIX + "/d/" + n, b"x") for n in ("HEAD", "objects/k", "refs/k")]))),
+        ("a-bare-repository-at-the-top", "zip-name-git", lambda: zip_bytes(base([entry(PREFIX + "/" + n, b"x") for n in ("refs/k", "head", "objects/k")]))),
+        ("a-bare-repository-of-files", "zip-name-git", lambda: zip_bytes(base([entry(PREFIX + "/d/" + n, b"x") for n in ("HEAD", "objects", "refs")]))),
+        ("a-bare-repository-in-two-folders", "zip-name-git", lambda: zip_bytes(base([entry(PREFIX + "/d/" + n, b"x") for n in ("head", "commondir")]))),
+        ("manifest-with-a-path-on-another-computer", "manifest-form",
+         lambda: with_manifest(b'{"name":"larger","version":"0.1.0","crates":{"larger":{"path":"//host/share"}}}')),
+        ("manifest-with-a-path-on-another-computer-in-backslashes", "manifest-form",
+         lambda: with_manifest(b'{"name":"larger","version":"0.1.0","crates":{"larger":{"path":"\\\\\\\\host\\\\share"}}}')),
+        ("manifest-with-the-second-spelling-of-a-device-path", "manifest-form",
+         lambda: with_manifest(b'{"name":"larger","version":"0.1.0","crates":{"larger":{"path":"/??/UNC/host/share"}}}')),
+        ("a-spec-with-an-equals-sign", "zip-name-proof", lambda: zip_bytes(base([entry(PREFIX + "/specs/Lib.antt=x.antt", b"x")]))),
+        ("a-lemma-below-a-folder-with-an-equals-sign", "zip-name-proof", lambda: zip_bytes(base([entry(PREFIX + "/crates/a/lemmas/b=c/W.antt", b"x")]))),
+        ("a-proof-that-starts-as-an-option", "zip-name-proof", lambda: zip_bytes(base([entry(PREFIX + "/proofs/-O.antt", b"x")]))),
+        ("a-proof-that-starts-with-an-at-sign", "zip-name-proof", lambda: zip_bytes(base([entry(PREFIX + "/proofs/@all.ANTT", b"x")]))),
         # Links and special files.
         ("symlink", "zip-symlink", lambda: zip_bytes(base([entry(PREFIX + "/src/link.rt", b"lib.rt", attr=0o120777 << 16)]))),
         ("symlink-to-outside", "zip-symlink", lambda: zip_bytes(base([entry(PREFIX + "/src/link.rt", b"../../../../etc/hostname", attr=0o120777 << 16)]))),
@@ -1132,6 +1153,22 @@ class Archive(unittest.TestCase):
             refusal(self, zip_bytes(base([entry(PREFIX + "/a", b"abc", method=8)])), "zip-deflate")
         finally:
             B.zlib = original
+
+    def test_a_package_with_the_longest_name_has_a_top_folder_longer_than_a_part(self):
+        """NAME-VERS/ is a part of every entry name: with a name of 64 characters it is 70 bytes, and
+        the 64 bytes of V5 are for the parts below it."""
+        name = "l" + "o" * 63
+        top = name + "-" + VERS
+        manifest = dict(MANIFEST, name=name, crates={name: {"path": "."}})
+        entries = [entry(top + "/Rattle.json", manifest_bytes(manifest)), entry(top + "/src/lib.rt", b"fn main() {}\n")]
+        data = zip_bytes(entries)
+        B.check_archive(data, name, VERS, record_for(data, manifest))
+        most = B.MOST_TOP_BYTES
+        self.assertEqual(most, 64 + 1 + 29)
+        deep = zip_bytes([entry(top + "/Rattle.json", manifest_bytes(manifest)), entry(top + "/" + "a" * 65, b"x")])
+        with self.assertRaises(B.Stop) as caught:
+            B.check_archive(deep, name, VERS, record_for(deep, manifest))
+        self.assertEqual(caught.exception.code, "zip-name-form")  # a part below the top is still 64 at most
 
     def test_names_at_the_limit_and_names_that_only_look_like_a_refused_one_are_taken(self):
         longest = PREFIX + "/" + "/".join(["a" * 60] * 3) + "/" + "a" * (200 - len(PREFIX) - 3 * 61 - 1)
@@ -2415,11 +2452,19 @@ class PackageNames(unittest.TestCase):
         self.assertEqual(caught.exception.code, "requires-form")
 
     def test_invalid_package_names_are_still_refused(self):
-        for bad in ("", "ab", "_foo", "-foo", "2foo", "My-App", "foo.bar", "foo/bar", "a" * 33):
+        for bad in ("", "ab", "_foo", "-foo", "2foo", "My-App", "foo.bar", "foo/bar", "a" * 65):
             with self.subTest(bad=bad):
                 with self.assertRaises(B.Stop) as caught:
                     B.check_name(bad, [], [])
                 self.assertEqual(caught.exception.code, "name-form")
+
+    def test_a_name_of_64_characters_is_the_longest(self):
+        """Issue 212: a package with a name of 64 characters. The index of the project that this
+        one reads has them, and the RFC says 3 to 64."""
+        self.assertEqual((B.SHORTEST_NAME, B.LONGEST_NAME), (3, 64))
+        B.check_name("a" * 64, [], [])
+        with self.assertRaises(B.Stop):
+            B.check_name("a" * 65, [], [])
 
     def test_crates_bzl_name_rule_agrees_with_crate_index(self):
         """rattle/bazel/crates.bzl accepts the same package-name characters as crate_index.py."""

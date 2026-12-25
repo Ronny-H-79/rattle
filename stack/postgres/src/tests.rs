@@ -13,6 +13,7 @@ use crate::login::{Login, Step};
 use crate::message::{decode_body, Backend, Column, Decoder, TxStatus};
 use crate::scram::{pbkdf2_sha256, Scram, MECHANISM};
 use crate::reuse::{self, Next, PoolOptions, Why};
+use crate::row::Row;
 use crate::{resolve, Config, Connection, Options, Pool, PoolError};
 use crypto::{ct, hmac_sha256, sha256};
 use std::io::{Read, Write};
@@ -21,6 +22,34 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
+
+/// How long a server that holds a caller up does so at most, and the most that a caller with a deadline of half a
+/// second or less may take. A busy machine can stall any thread for hundreds of milliseconds, so the bound is
+/// many times the deadline and far below the hold.
+const HOLD: Duration = Duration::from_secs(10);
+const WELL_UNDER: Duration = Duration::from_secs(5);
+
+/// A loopback port that nobody listens on, and that nobody else is given while this lives: it is the local port of
+/// an open connection. A port read from a listener that was then dropped is free for the next test that binds port 0.
+struct ClosedPort {
+    port: u16,
+    _held: (TcpListener, TcpStream),
+}
+
+fn closed_port() -> ClosedPort {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let held = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    ClosedPort { port: held.local_addr().unwrap().port(), _held: (listener, held) }
+}
+
+#[test]
+fn a_closed_port_refuses_and_is_given_to_nobody_while_it_is_held() {
+    let closed = closed_port();
+    let refused = TcpStream::connect(("127.0.0.1", closed.port)).unwrap_err();
+    assert_eq!(refused.kind(), std::io::ErrorKind::ConnectionRefused);
+    let others: Vec<_> = (0..200).map(|_| TcpListener::bind("127.0.0.1:0").unwrap()).collect();
+    assert!(others.iter().all(|other| other.local_addr().unwrap().port() != closed.port));
+}
 
 // ---- helpers for bytes ----
 
@@ -300,7 +329,7 @@ fn each_message_is_decoded_to_what_the_docs_say() {
             row_description(&[("id", 23), ("name", 25)]),
             Backend::RowDescription(vec![Column { name: "id".into(), type_oid: 23 }, Column { name: "name".into(), type_oid: 25 }]),
         ),
-        (data_row(&[Some(b"1"), None, Some(b"")]), Backend::DataRow(vec![Some(b"1".to_vec()), None, Some(Vec::new())])),
+        (data_row(&[Some(b"1"), None, Some(b"")]), Backend::DataRow(Row::new(vec![Some(b"1".to_vec()), None, Some(Vec::new())]))),
         (frame(b'C', &cstr("INSERT 0 5")), Backend::CommandComplete("INSERT 0 5".into())),
         (frame(b'I', &[]), Backend::EmptyQuery),
         (frame(b's', &[]), Backend::PortalSuspended),
@@ -592,6 +621,36 @@ fn the_server_must_prove_itself_before_authentication_ok_counts() {
     assert!(matches!(l.on_message(Backend::ReadyForQuery(TxStatus::Idle)), Err(Error::Unusable)));
 }
 
+/// The server chooses the salt and the count, and it gets a proof that it can test guesses of the password against.
+/// With a small count each guess costs next to nothing, so a count below what PostgreSQL uses is refused.
+#[test]
+fn an_iteration_count_below_the_minimum_is_refused_before_a_proof_is_sent() {
+    let nonce = base64::encode(&[7u8; 18]);
+    let first = move |count: u32| format!("r={nonce}srv,s=W22ZaJ0SNY7soEsUEjb6gQ==,i={count}").into_bytes();
+    for count in [1, 2, 1000, 4095] {
+        let mut l = login(Some("pencil"));
+        l.on_message(sasl_offer()).unwrap();
+        assert!(matches!(l.on_message(Backend::AuthSaslContinue(first(count))), Err(Error::Auth(_))), "{count}");
+        // It stays failed.
+        assert!(matches!(l.on_message(Backend::AuthSaslContinue(first(4096))), Err(Error::Unusable)), "{count}");
+    }
+    for count in [4096, 4097, 10_000] {
+        let mut l = login(Some("pencil"));
+        l.on_message(sasl_offer()).unwrap();
+        assert!(matches!(l.on_message(Backend::AuthSaslContinue(first(count))), Ok(Step::Send(_))), "{count}");
+    }
+    // The same for a whole connection with the default options: nothing follows the client's first message.
+    let fake = Fake::start(move |p| {
+        p.startup();
+        p.send(&auth(10, b"SCRAM-SHA-256\0\0"));
+        assert_eq!(p.msg().0, b'p');
+        p.send(&auth(11, &first(1)));
+        assert!(p.closed(), "the client answered a count of 1 with a proof");
+    });
+    assert!(matches!(Connection::connect(&fake.config(), &options()), Err(Error::Auth(_))));
+    fake.finish();
+}
+
 #[test]
 fn a_sasl_request_needs_a_password_and_a_nonce() {
     assert!(matches!(login(None).on_message(sasl_offer()), Err(Error::Auth(_))));
@@ -601,7 +660,7 @@ fn a_sasl_request_needs_a_password_and_a_nonce() {
 
 #[test]
 fn sign_in_messages_out_of_order_are_protocol_errors() {
-    let early = [Backend::ReadyForQuery(TxStatus::Idle), Backend::AuthSaslContinue(vec![]), Backend::AuthSaslFinal(vec![]), Backend::DataRow(vec![]), Backend::ParseComplete];
+    let early = [Backend::ReadyForQuery(TxStatus::Idle), Backend::AuthSaslContinue(vec![]), Backend::AuthSaslFinal(vec![]), Backend::DataRow(Row::new(vec![])), Backend::ParseComplete];
     for message in early {
         assert!(matches!(login(Some("pw")).on_message(message.clone()), Err(Error::Protocol(_))), "{message:?}");
     }
@@ -625,6 +684,33 @@ fn notices_and_a_server_error_are_taken_at_any_point_of_signing_in() {
     assert_eq!(login(Some("x")).on_message(Backend::Error(e.clone())), Err(Error::Server(e)));
 }
 
+#[test]
+fn the_parameters_of_a_server_are_limited_and_a_later_value_replaces_an_earlier_one() {
+    let parameter = |name: String, value: String| Backend::ParameterStatus { name, value };
+    let mut l = login(None);
+    l.on_message(Backend::AuthOk).unwrap();
+    // One name said again and again is one parameter: its last value.
+    for n in 0..1000 {
+        assert_eq!(l.on_message(parameter("search_path".into(), format!("{n:01000}"))), Ok(Step::Continue));
+    }
+    assert_eq!(l.params, vec![("search_path".to_string(), format!("{:01000}", 999))]);
+    // New names are kept up to the limit, then the server is given up: it could send them until the deadline.
+    let taken = (0..10_000).take_while(|n| l.on_message(parameter(format!("p{n}"), "x".repeat(1000))).is_ok()).count();
+    assert!((200..300).contains(&taken), "{taken} parameters of 1,000 bytes were kept");
+    // Empty ones are not free.
+    let mut l = login(None);
+    l.on_message(Backend::AuthOk).unwrap();
+    let mut n = 0;
+    let end = loop {
+        n += 1;
+        match l.on_message(parameter(format!("{n}"), String::new())) {
+            Ok(_) if n < 100_000 => {}
+            end => break end,
+        }
+    };
+    assert_eq!(end, Err(Error::TooLarge("the parameters that the server reports")));
+}
+
 // ---- one answer ----
 
 fn limits() -> Limits {
@@ -645,7 +731,7 @@ fn columns(names: &[&str]) -> Backend {
 }
 
 fn row(values: &[&str]) -> Backend {
-    Backend::DataRow(values.iter().map(|v| Some(v.as_bytes().to_vec())).collect())
+    Backend::DataRow(Row::new(values.iter().map(|v| Some(v.as_bytes().to_vec())).collect()))
 }
 
 #[test]
@@ -660,7 +746,7 @@ fn an_answer_is_columns_rows_tag_and_ready() {
             Backend::Notice(ServerError::default()),
             row(&["1", "x"]),
             Backend::ParameterStatus { name: "n".into(), value: "v".into() },
-            Backend::DataRow(vec![None, Some(Vec::new())]),
+            Backend::DataRow(Row::new(vec![None, Some(Vec::new())])),
             Backend::CommandComplete("SELECT 2".into()),
             Backend::ReadyForQuery(TxStatus::InTransaction),
         ],
@@ -761,20 +847,20 @@ fn rows_and_bytes_over_the_limits_are_refused() {
 
 #[test]
 fn values_that_hold_nothing_still_count() {
-    // A row of NULLs and empty values is a few bytes on the wire and 24 bytes a value in memory.
+    // A row of NULLs and empty values is a few bytes on the wire and more in memory.
     let start = vec![Backend::ParseComplete, Backend::BindComplete, columns(&["a"; 100])];
     let mut e = Exchange::new(Limits { max_rows: 1000, max_bytes: 10 * crate::exchange::CELL_BYTES * 100 });
     feed(&mut e, start).unwrap();
     for _ in 0..10 {
-        e.on_message(Backend::DataRow(vec![None; 100])).unwrap();
+        e.on_message(Backend::DataRow(Row::new(vec![None; 100]))).unwrap();
     }
-    assert!(matches!(e.on_message(Backend::DataRow(vec![None; 100])), Err(Error::TooLarge(_))));
+    assert!(matches!(e.on_message(Backend::DataRow(Row::new(vec![None; 100]))), Err(Error::TooLarge(_))));
     let mut e = Exchange::new(Limits { max_rows: 1000, max_bytes: 10 * crate::exchange::CELL_BYTES * 100 });
     feed(&mut e, vec![Backend::ParseComplete, Backend::BindComplete, columns(&["a"; 100])]).unwrap();
     for _ in 0..10 {
-        e.on_message(Backend::DataRow(vec![Some(vec![]); 100])).unwrap();
+        e.on_message(Backend::DataRow(Row::new(vec![Some(vec![]); 100]))).unwrap();
     }
-    assert!(matches!(e.on_message(Backend::DataRow(vec![Some(vec![]); 100])), Err(Error::TooLarge(_))));
+    assert!(matches!(e.on_message(Backend::DataRow(Row::new(vec![Some(vec![]); 100]))), Err(Error::TooLarge(_))));
 }
 
 #[test]
@@ -786,7 +872,7 @@ fn typed_getters_read_text_and_say_what_is_wrong() {
             Backend::ParseComplete,
             Backend::BindComplete,
             columns(&["a", "b", "c", "d", "e"]),
-            Backend::DataRow(vec![Some(b"-42".to_vec()), Some(b"t".to_vec()), Some(b"caf\xc3\xa9".to_vec()), None, Some(b"\xff".to_vec())]),
+            Backend::DataRow(Row::new(vec![Some(b"-42".to_vec()), Some(b"t".to_vec()), Some(b"caf\xc3\xa9".to_vec()), None, Some(b"\xff".to_vec())])),
             Backend::CommandComplete("SELECT 1".into()),
             Backend::ReadyForQuery(TxStatus::Idle),
         ],
@@ -807,7 +893,7 @@ fn typed_getters_read_text_and_say_what_is_wrong() {
     assert_eq!(r.get_i32(5), Err(Error::NoColumn(5)));
     assert_eq!(r.get(4).unwrap(), Some(&b"\xff"[..]));
     // A number too big for the type is refused, not cut.
-    let big = crate::row::Row::new(vec![Some(b"2147483648".to_vec()), Some(b"9223372036854775808".to_vec())]);
+    let big = Row::new(vec![Some(b"2147483648".to_vec()), Some(b"9223372036854775808".to_vec())]);
     assert!(matches!(big.get_i32(0), Err(Error::BadValue(_))));
     assert_eq!(big.get_i64(0).unwrap(), Some(2147483648));
     assert!(matches!(big.get_i64(1), Err(Error::BadValue(_))));
@@ -919,11 +1005,15 @@ impl Peer {
         self.stream.write_all(bytes).unwrap();
     }
 
-    /// Whether the client closed the connection without sending more.
+    /// Whether the client closed the connection without sending more. A client that is still there after `HOLD`
+    /// has not.
     fn closed(&mut self) -> bool {
-        self.stream.set_timeout(Duration::from_secs(5));
+        self.stream.set_timeout(HOLD);
         let mut one = [0u8; 1];
-        matches!(self.stream.read(&mut one), Ok(0) | Err(_))
+        match self.stream.read(&mut one) {
+            Ok(n) => n == 0,
+            Err(e) => !matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut),
+        }
     }
 
     /// A sign-in that ends well, for the tests of what happens after it. The configs of these tests carry the
@@ -1117,6 +1207,41 @@ fn a_session_signs_in_with_scram_asks_and_ends_in_order() {
 }
 
 #[test]
+fn a_message_is_short_until_the_sign_in_is_done() {
+    // The list of mechanisms is the first thing that a server says: nothing has shown yet who it is. Each name of
+    // one letter is 2 bytes here and a `String` in the client, so the 16 MiB of `max_message` would be hundreds of MB there.
+    let mut names = b"SCRAM-SHA-256\0".to_vec();
+    names.extend(b"x\0".repeat(20_000));
+    names.push(0);
+    let fake = Fake::start(move |p| {
+        p.startup();
+        p.send(&auth(10, &names));
+        assert!(p.closed(), "the client answered an offer of 40 KB");
+    });
+    let result = Connection::connect(&fake.config(), &options());
+    assert!(matches!(result, Err(Error::TooLarge("a message from the server"))), "{:?}", result.err());
+    fake.finish();
+    // A caller's own limit counts too, and after the sign-in a row may be long.
+    let fake = Fake::start(|p| {
+        p.trust_login();
+        p.query();
+        p.answer(&[("t", 25)], &[vec![Some(&[b'x'; 100_000][..])]], "SELECT 1", b'I');
+        assert_eq!(p.msg().0, b'X');
+    });
+    let mut conn = connect(&fake);
+    assert_eq!(conn.query("SELECT t", &[]).unwrap().get(0).unwrap().get_text(0).unwrap().map(|t| t.len()), Some(100_000));
+    conn.close().unwrap();
+    fake.finish();
+    let fake = Fake::start(|p| {
+        p.startup();
+        p.send(&auth(10, b"SCRAM-SHA-256\0\0"));
+    });
+    let result = Connection::connect(&fake.config(), &Options { max_message: 10, ..options() });
+    assert!(matches!(result, Err(Error::TooLarge(_))), "{:?}", result.err());
+    fake.finish();
+}
+
+#[test]
 fn a_wrong_password_is_the_servers_error_with_its_sqlstate() {
     let fake = Fake::start(|p| {
         p.startup();
@@ -1235,14 +1360,15 @@ fn a_server_that_goes_quiet_ends_in_a_timeout_and_the_connection_is_unusable() {
     let fake = Fake::start(|p| {
         p.trust_login();
         p.query();
-        std::thread::sleep(Duration::from_millis(1500));
+        assert!(p.closed(), "quiet until the client has gone");
     });
     let mut conn = Connection::connect(&fake.config(), &Options { timeout: Duration::from_millis(300), ..options() }).unwrap();
     let start = Instant::now();
     assert_eq!(conn.query("SELECT pg_sleep(100)", &[]), Err(Error::Timeout));
-    assert!(start.elapsed() < Duration::from_millis(1400), "{:?}", start.elapsed());
+    assert!(start.elapsed() < WELL_UNDER, "{:?}", start.elapsed());
     assert!(!conn.is_usable());
     assert_eq!(conn.query("SELECT 1", &[]), Err(Error::Unusable));
+    drop(conn);
     fake.finish();
 }
 
@@ -1251,7 +1377,8 @@ fn a_server_that_trickles_bytes_cannot_hold_the_caller_past_the_deadline() {
     let fake = Fake::start(|p| {
         p.trust_login();
         p.query();
-        for _ in 0..40 {
+        // 10 s of it, unless the client goes.
+        for _ in 0..200 {
             if p.stream.write_all(&[b'1']).is_err() {
                 break;
             }
@@ -1261,7 +1388,7 @@ fn a_server_that_trickles_bytes_cannot_hold_the_caller_past_the_deadline() {
     let mut conn = Connection::connect(&fake.config(), &Options { timeout: Duration::from_millis(400), ..options() }).unwrap();
     let start = Instant::now();
     assert!(conn.query("SELECT 1", &[]).is_err());
-    assert!(start.elapsed() < Duration::from_millis(1500), "{:?}", start.elapsed());
+    assert!(start.elapsed() < WELL_UNDER, "{:?}", start.elapsed());
     drop(conn);
     fake.finish();
 }
@@ -1269,7 +1396,7 @@ fn a_server_that_trickles_bytes_cannot_hold_the_caller_past_the_deadline() {
 #[test]
 fn a_server_that_reads_slowly_cannot_hold_a_write_past_the_deadline() {
     // A parameter far bigger than the socket buffers, and a server that
-    // takes 64 KiB every 5 ms and gives up after 3 s. Each `write` call
+    // takes 64 KiB every 10 ms and gives up after 6 s, before it has all. Each `write` call
     // makes some progress, so a timeout that is set once, before the
     // loop in `write_all`, never fires: the caller would wait for the
     // server to give up, and then see a broken connection, not a timeout.
@@ -1280,19 +1407,19 @@ fn a_server_that_reads_slowly_cannot_hold_a_write_past_the_deadline() {
         p.trust_login();
         let start = Instant::now();
         let mut buf = vec![0u8; 64 * 1024];
-        while start.elapsed() < Duration::from_secs(3) {
-            std::thread::sleep(Duration::from_millis(5));
+        while start.elapsed() < Duration::from_secs(6) {
+            std::thread::sleep(Duration::from_millis(10));
             if p.stream.read(&mut buf).unwrap_or(0) == 0 {
                 break;
             }
         }
     });
     let mut conn = Connection::connect(&fake.config(), &Options { timeout: Duration::from_millis(500), ..options() }).unwrap();
-    let big = "x".repeat(40 * 1024 * 1024);
+    let big = "x".repeat(64 * 1024 * 1024);
     let start = Instant::now();
     let result = conn.query("SELECT length($1::text)", &[&big]);
     assert_eq!(result, Err(Error::Timeout));
-    assert!(start.elapsed() < Duration::from_millis(1500), "{:?}", start.elapsed());
+    assert!(start.elapsed() < WELL_UNDER, "{:?}", start.elapsed());
     assert!(!conn.is_usable());
     drop(conn);
     fake.finish();
@@ -1303,17 +1430,16 @@ fn connecting_has_a_deadline_too() {
     // Accepts and says nothing.
     let fake = Fake::start(|p| {
         p.startup();
-        std::thread::sleep(Duration::from_millis(1200));
+        assert!(p.closed(), "quiet until the client has gone");
     });
     let start = Instant::now();
     let result = Connection::connect(&fake.config(), &Options { connect_timeout: Duration::from_millis(300), ..options() });
     assert!(matches!(result, Err(Error::Timeout)), "{:?}", result.err());
-    assert!(start.elapsed() < Duration::from_millis(1100));
+    assert!(start.elapsed() < WELL_UNDER, "{:?}", start.elapsed());
     fake.finish();
-    // Nothing listens: refused, which is not a timeout. The probe is dropped on purpose, so the port is closed.
-    // free-port-probe: nothing listens here
-    let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-    assert!(matches!(Connection::connect(&Config::new("127.0.0.1", port, "u"), &options()), Err(Error::Connect(_))));
+    // Nothing listens: refused, which is not a timeout.
+    let closed = closed_port();
+    assert!(matches!(Connection::connect(&Config::new("127.0.0.1", closed.port, "u"), &options()), Err(Error::Connect(_))));
 }
 
 #[test]
@@ -1494,14 +1620,16 @@ fn a_session_is_ended_with_terminate_when_it_is_closed_or_dropped() {
 
 #[test]
 fn looking_up_a_host_has_the_connect_deadline_too() {
-    // A lookup that takes 1.5 s, against a deadline in 200 ms.
+    // A lookup that ends only after the caller, against a deadline in 200 ms.
+    let (gave_up, wait) = std::sync::mpsc::channel::<()>();
     let start = Instant::now();
-    let slow = resolve(start + Duration::from_millis(200), || {
-        std::thread::sleep(Duration::from_millis(1500));
+    let slow = resolve(start + Duration::from_millis(200), move || {
+        let _ = wait.recv_timeout(HOLD);
         Ok(Vec::new())
     });
     assert_eq!(slow, Err(Error::Timeout));
-    assert!(start.elapsed() < Duration::from_millis(1000), "{:?}", start.elapsed());
+    assert!(start.elapsed() < WELL_UNDER, "{:?}", start.elapsed());
+    drop(gave_up);
     // A quick one is found, and its failure is told as a failure to connect.
     let address: std::net::SocketAddr = "127.0.0.1:5432".parse().unwrap();
     assert_eq!(resolve(Instant::now() + Duration::from_secs(30), move || Ok(vec![address])), Ok(vec![address]));
@@ -1972,11 +2100,11 @@ fn get_as_a_whole_stays_inside_the_checkout_timeout_even_when_sign_in_hangs() {
         p.startup(); // and then says nothing
         assert!(p.closed());
     });
-    let slow = Options { connect_timeout: Duration::from_secs(5), ..options() };
+    let slow = Options { connect_timeout: HOLD, ..options() };
     let pool = Pool::new(&many.config(), &slow, &PoolOptions { max_size: 1, checkout_timeout: Duration::from_millis(300), ..pool_options() }).unwrap();
     let start = Instant::now();
     let error = pool.get().unwrap_err();
-    assert!(start.elapsed() < Duration::from_secs(2), "took {:?}", start.elapsed());
+    assert!(start.elapsed() < WELL_UNDER, "took {:?}", start.elapsed());
     assert_eq!(error, PoolError::Connect(Error::Timeout));
     assert_eq!(pool.stats().open, 0);
     pool.close();
@@ -2006,10 +2134,8 @@ fn a_failed_sign_in_gives_the_place_back() {
     assert_eq!(pool.stats().open, 0, "the place is free again");
     one_row(&mut pool.get().unwrap()); // would wait for the whole timeout if the place were lost
     // A server that is not there: each failure gives its place back, so none waits.
-    let free = TcpListener::bind("127.0.0.1:0").unwrap();
-    let dead_port = free.local_addr().unwrap().port();
-    drop(free);
-    let refused = Pool::new(&Config::new("127.0.0.1", dead_port, "alice"), &options(), &PoolOptions { max_size: 1, ..pool_options() }).unwrap();
+    let closed = closed_port();
+    let refused = Pool::new(&Config::new("127.0.0.1", closed.port, "alice"), &options(), &PoolOptions { max_size: 1, ..pool_options() }).unwrap();
     for _ in 0..3 {
         let start = Instant::now();
         assert!(matches!(refused.get(), Err(PoolError::Connect(Error::Connect(_)))));

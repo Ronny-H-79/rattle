@@ -87,6 +87,7 @@ impl Dialect {
                 settings.loose_comparisons = true;
                 settings.private_in_interfaces = true;
                 settings.resetting_patterns = true;
+                settings.comparing_patterns = true;
                 settings.unconfined_by_default = true;
             }
         }
@@ -140,7 +141,13 @@ impl CrateSettings {
     pub(crate) fn of(&self, names: &Names, module: ItemId) -> Settings {
         let mut settings = self.picked(names, module);
         settings.lossy_casts |= self.configuration.has_lossy_casts;
+        settings.checked_operations |= self.configuration.has_checks;
         settings
+    }
+
+    /// Whether a build that proves nothing asked this crate for the checks of the Rust dialect.
+    pub(crate) fn has_checks(&self) -> bool {
+        self.configuration.has_checks
     }
 
     fn picked(&self, names: &Names, module: ItemId) -> Settings {
@@ -168,6 +175,7 @@ impl CrateSettings {
         self.edition.settings() == other.edition.settings()
             && self.by_module == other.by_module
             && self.configuration.has_lossy_casts == other.configuration.has_lossy_casts
+            && self.configuration.has_checks == other.configuration.has_checks
     }
 }
 
@@ -247,6 +255,7 @@ impl Definitions {
                 self.pick_dialect(module, Dialect::Rust);
                 if let Some(settings) = self.settings.by_module.get_mut(&module) {
                     settings.late_temporaries = are_late;
+                    settings.comparing_patterns = false;
                 }
             } else if declared_in(self.names(), &files, module) == Some(Extension::Rs)
                 && !self.settings.by_module.contains_key(&module)

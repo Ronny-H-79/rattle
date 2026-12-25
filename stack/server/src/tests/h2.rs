@@ -3,7 +3,7 @@
 //! with a client's HPACK decoder. Most cases run over an in-memory stream;
 //! flow control and the shared port run over real loopback sockets.
 
-use super::{start, Pipe};
+use super::{start, Pipe, Signals};
 use crate::{handle, run, Call, Handler, Life, MAX_BODY, MAX_STREAMS};
 use http::response::Response;
 use http::router::Router;
@@ -244,6 +244,20 @@ fn counted() -> (Arc<AtomicUsize>, Router<Handler>) {
 }
 
 #[test]
+fn a_read_that_a_signal_interrupts_is_made_again_in_http2() {
+    let (_, router) = counted();
+    let mut client = Client::new();
+    client.get(1, "/hi").post(3, "/echo/n", &[]).data(3, b"hel", false).data(3, b"lo", true);
+    let expected = client.answer(&router);
+    assert_eq!((expected.on(1).text(), expected.on(3).text()), ("hi".into(), "n hello".into()));
+    for step in [7, usize::MAX] {
+        let mut stream = Signals::new(&client.sent, step, true);
+        handle(&mut stream, &router).unwrap();
+        assert_eq!(format!("{:?}", Out::new(&stream.pipe.output).replies), format!("{:?}", expected.replies), "{step}");
+    }
+}
+
+#[test]
 fn a_get_gets_its_response_over_http2() {
     let (_, router) = counted();
     let out = Client::new().get(1, "/hi").answer(&router);
@@ -383,6 +397,9 @@ fn malformed() -> Vec<(&'static str, Vec<(&'static str, &'static str)>)> {
         ("a host that differs from :authority", with(&[("host", "b")])),
         ("two hosts", vec![(":method", "GET"), (":scheme", "http"), (":path", "/hi"), ("host", "a"), ("host", "a")]),
         ("an :authority with a user", vec![(":method", "GET"), (":scheme", "http"), (":path", "/hi"), (":authority", "u@a")]),
+        ("an :authority with two ports", vec![(":method", "GET"), (":scheme", "http"), (":path", "/hi"), (":authority", "a:1:2")]),
+        ("an :authority with a bracket that nothing closes", vec![(":method", "GET"), (":scheme", "http"), (":path", "/hi"), (":authority", "[[")]),
+        ("an :authority with a port that is not a number", vec![(":method", "GET"), (":scheme", "http"), (":path", "/hi"), (":authority", "a:b")]),
         ("a content-length that is not a number", with(&[("content-length", "x")])),
         ("an empty content-length", with(&[("content-length", "")])),
         ("two content-lengths that differ", with(&[("content-length", "0"), ("content-length", "1")])),
@@ -650,25 +667,29 @@ fn serve_stalled(client: &mut Stalled, router: &Router<Handler>, timeout: Durati
 const SHORT: Duration = Duration::from_millis(300);
 /// A part of `/big` that a client makes room for at a time.
 const STEP: u32 = 16 * 1024;
+/// How long a `Stalled` client stays when the server does not end the connection, and the most that one with a
+/// deadline of `SHORT` may take: many times the deadline, for a busy machine, and far below the wait it rules out.
+const PATIENCE: Duration = Duration::from_secs(10);
+const WELL_UNDER: Duration = Duration::from_secs(5);
 
 #[test]
 fn a_connection_with_no_request_in_progress_is_ended_after_the_timeout() {
     let (_, router) = counted();
-    let mut client = Stalled::new(&Client::new().get(1, "/hi").sent, Duration::from_secs(3));
+    let mut client = Stalled::new(&Client::new().get(1, "/hi").sent, PATIENCE);
     let start = Instant::now();
     serve_stalled(&mut client, &router, SHORT).unwrap();
-    assert!(start.elapsed() >= SHORT && start.elapsed() < Duration::from_secs(2), "{:?}", start.elapsed());
+    assert!(start.elapsed() >= SHORT && start.elapsed() < WELL_UNDER, "{:?}", start.elapsed());
     let out = Out::new(&client.output);
     assert_eq!(out.on(1).text(), "hi");
     assert_eq!(out.goaway, Some((1, ErrorCode::NO_ERROR)));
     // A client that only idles is the same.
-    let mut client = Stalled::new(&Client::new().sent, Duration::from_secs(3));
+    let mut client = Stalled::new(&Client::new().sent, PATIENCE);
     serve_stalled(&mut client, &router, SHORT).unwrap();
     assert_eq!(Out::new(&client.output).goaway, Some((0, ErrorCode::NO_ERROR)));
     // Pings do not keep it open.
     let mut ping = Client::new();
     ping.frame(Frame::Ping { ack: false, data: [1; 8] });
-    let mut client = Stalled::new(&ping.sent, Duration::from_secs(3));
+    let mut client = Stalled::new(&ping.sent, PATIENCE);
     serve_stalled(&mut client, &router, SHORT).unwrap();
     assert_eq!(Out::new(&client.output).goaway, Some((0, ErrorCode::NO_ERROR)));
 }
@@ -676,17 +697,17 @@ fn a_connection_with_no_request_in_progress_is_ended_after_the_timeout() {
 #[test]
 fn a_client_that_says_goaway_is_answered_and_then_left() {
     let (_, router) = counted();
-    let mut client = Stalled::new(&Client::new().get(1, "/hi").frame(Frame::GoAway { last_stream: 0, code: ErrorCode::NO_ERROR, debug: vec![] }).sent, Duration::from_secs(3));
+    let mut client = Stalled::new(&Client::new().get(1, "/hi").frame(Frame::GoAway { last_stream: 0, code: ErrorCode::NO_ERROR, debug: vec![] }).sent, PATIENCE);
     let start = Instant::now();
-    serve_stalled(&mut client, &router, Duration::from_secs(10)).unwrap();
-    assert!(start.elapsed() < Duration::from_secs(2), "{:?}", start.elapsed());
+    serve_stalled(&mut client, &router, PATIENCE * 3).unwrap();
+    assert!(start.elapsed() < WELL_UNDER, "{:?}", start.elapsed());
     assert_eq!(Out::new(&client.output).on(1).text(), "hi");
 }
 
 #[test]
 fn a_request_that_is_not_complete_in_time_is_reset() {
     let (calls, router) = counted();
-    let mut client = Stalled::new(&Client::new().post(1, "/echo/x", &[]).data(1, b"part", false).sent, Duration::from_secs(3));
+    let mut client = Stalled::new(&Client::new().post(1, "/echo/x", &[]).data(1, b"part", false).sent, PATIENCE);
     serve_stalled(&mut client, &router, SHORT).unwrap();
     let out = Out::new(&client.output);
     assert_eq!(out.on(1).reset, Some(ErrorCode::CANCEL), "{:?}", out.frames);
@@ -896,11 +917,11 @@ fn a_client_with_a_wide_window_that_reads_steadily_gets_all_of_a_long_answer() {
 #[test]
 fn a_client_that_leaves_the_window_shut_ends_the_connection() {
     let (_, router) = counted();
-    let mut client = Stalled::new(&Client::new().get(1, "/big").sent, Duration::from_secs(3));
+    let mut client = Stalled::new(&Client::new().get(1, "/big").sent, PATIENCE);
     let start = Instant::now();
     let error = serve_stalled(&mut client, &router, SHORT).unwrap_err();
     assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
-    assert!(start.elapsed() < Duration::from_secs(2), "{:?}", start.elapsed());
+    assert!(start.elapsed() < WELL_UNDER, "{:?}", start.elapsed());
     // What the window allowed went, and no more.
     let out = Out::new(&client.output);
     assert_eq!(out.on(1).body.len(), 65_535);
@@ -908,13 +929,101 @@ fn a_client_that_leaves_the_window_shut_ends_the_connection() {
 }
 
 #[test]
+fn a_client_that_goes_silent_after_much_of_an_answer_ends_the_connection_as_soon_as_any() {
+    let (_, router) = counted();
+    let mut sent = Client::new();
+    sent.get(1, "/big");
+    // Past what is read before the answer begins, so that the server has waited once.
+    for _ in 0..1000 {
+        sent.frame(Frame::Ping { ack: true, data: [0; 8] });
+    }
+    // Room for as much as 24 seconds of `MIN_RATE`, then nothing more.
+    sent.frame(Frame::WindowUpdate { stream: 0, increment: 100_000 }).frame(Frame::WindowUpdate { stream: 1, increment: 100_000 });
+    let mut client = Stalled::new(&sent.sent, PATIENCE);
+    let start = Instant::now();
+    let error = serve_stalled(&mut client, &router, SHORT).unwrap_err();
+    assert_eq!(Out::new(&client.output).on(1).body.len(), 165_535);
+    assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
+    assert!(start.elapsed() < WELL_UNDER, "{:?}", start.elapsed());
+}
+
+/// What a run holds in memory. (Not under Rattle: the program that runs the tests there has an allocator, and there is one
+/// in a program.)
+#[cfg(panic = "unwind")]
+mod memory {
+    use super::*;
+
+    /// Counts what each thread has allocated and not freed, for the tests that hold memory to a limit.
+    struct Counting;
+
+    thread_local! {
+        /// The bytes that this thread holds, and the most it has held.
+        static HELD: std::cell::Cell<(isize, isize)> = const { std::cell::Cell::new((0, 0)) };
+    }
+
+    // SAFETY: every call goes to `System` as it came; beside it only a cell of the thread changes.
+    unsafe impl std::alloc::GlobalAlloc for Counting {
+        unsafe fn alloc(&self, layout: std::alloc::Layout) -> *mut u8 {
+            let _ = HELD.try_with(|held| {
+                let now = held.get().0 + layout.size() as isize;
+                held.set((now, held.get().1.max(now)));
+            });
+            // SAFETY: the caller's promise about `layout`.
+            unsafe { std::alloc::System.alloc(layout) }
+        }
+
+        unsafe fn dealloc(&self, at: *mut u8, layout: std::alloc::Layout) {
+            let _ = HELD.try_with(|held| held.set((held.get().0 - layout.size() as isize, held.get().1)));
+            // SAFETY: the caller's promise about `at` and `layout`.
+            unsafe { std::alloc::System.dealloc(at, layout) }
+        }
+    }
+
+    #[global_allocator]
+    static ALLOCATOR: Counting = Counting;
+
+    #[test]
+    fn requests_that_come_while_an_answer_waits_take_no_more_memory_than_the_open_streams() {
+        let value = "v".repeat(3000);
+        // A few bytes each, and 45 KB once read: the field is sent once and then named by its index (HPACK).
+        let fields: Vec<(&str, &str)> = [(":method", "GET"), (":scheme", "http"), (":path", "/hi")].into_iter().chain([("x-long", value.as_str()); 15]).collect();
+        for reset in [true, false] {
+            let (calls, router) = counted();
+            let mut sent = Client::new();
+            sent.get(1, "/big");
+            for stream in (3..1003).step_by(2) {
+                sent.headers(stream, &fields, true);
+                if reset {
+                    sent.frame(Frame::RstStream { stream, code: ErrorCode::CANCEL });
+                }
+            }
+            assert!(sent.sent.len() < 50_000, "{}", sent.sent.len());
+            let mut client = Stalled::new(&sent.sent, PATIENCE);
+            let before = HELD.with(|held| {
+                held.set((held.get().0, held.get().0));
+                held.get().0
+            });
+            // The window stays shut, so the answer on stream 1 never ends.
+            let error = serve_stalled(&mut client, &router, SHORT).unwrap_err();
+            assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
+            let most = HELD.with(|held| held.get().1) - before;
+            assert!(most < 4_000_000, "{most} bytes, with resets: {reset}");
+            let out = Out::new(&client.output);
+            let refused = out.replies.iter().filter(|(_, reply)| reply.reset == Some(ErrorCode::REFUSED_STREAM)).count();
+            assert_eq!(refused, if reset { 0 } else { 500 - (crate::h2::MAX_STREAMS as usize - 1) });
+            assert_eq!(calls.load(Ordering::SeqCst), 0);
+        }
+    }
+}
+
+#[test]
 fn a_short_http_1_request_is_not_held_back_by_the_look_for_a_preface() {
     let (_, router) = counted();
     // 18 bytes: fewer than the preface, and the connection stays open.
-    let mut client = Stalled::new(b"GET /hi HTTP/1.0\r\n\r\n", Duration::from_secs(3));
+    let mut client = Stalled::new(b"GET /hi HTTP/1.0\r\n\r\n", PATIENCE);
     let start = Instant::now();
-    serve_stalled(&mut client, &router, Duration::from_secs(1)).unwrap();
-    assert!(start.elapsed() < Duration::from_millis(500), "{:?}", start.elapsed());
+    serve_stalled(&mut client, &router, PATIENCE).unwrap();
+    assert!(start.elapsed() < WELL_UNDER, "{:?}", start.elapsed());
     assert!(String::from_utf8(client.output).unwrap().ends_with("hi"));
 }
 

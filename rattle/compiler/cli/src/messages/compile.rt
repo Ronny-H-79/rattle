@@ -159,6 +159,8 @@ fn syntax_error(error: syntax::Error) -> String {
 
     String::from(match error {
         Error::Expected(kind) => return format!("expected {}", token_name(kind)),
+        Error::ExpectedEither(first, second) =>
+            return format!("expected {} or {}", token_name(first), token_name(second)),
         Error::ExpectedExpression => "expected an expression",
         Error::ExpectedFinally => "expected `finally`",
         Error::ExpectedGroup => "expected a pair of brackets",
@@ -312,7 +314,7 @@ fn elaborate_error(error: elaborate::Error) -> &'static str {
             "this `match` has no arm for some values",
         Error::AddressOfTemporary => "`&raw` needs a place, and this is a temporary",
         Error::UnmatchableConstant =>
-            "a constant in a pattern needs a type that derives `PartialEq`",
+            "a constant in a pattern can hold no NaN and no function pointer, and only types that derive `PartialEq`",
         Error::PointerWithCaptures =>
             "only a closure that captures nothing can be a function pointer",
         Error::EmptiesAddressedBox =>

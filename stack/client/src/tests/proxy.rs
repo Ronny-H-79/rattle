@@ -7,7 +7,7 @@ use crate::request::Request;
 use crate::url::Url;
 use crate::{open_via, send, send_via, Error, Options};
 use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpListener};
+use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::time::Duration;
 
 fn options() -> Options {
@@ -49,6 +49,16 @@ fn a_proxy_address_is_a_host_and_a_port() {
     ));
     // TAB is allowed inside a field value (RFC 9110), so it is not refused.
     assert!(Proxy::with_authorization("proxy:8080", Some("Basic a\tb")).is_ok());
+}
+
+#[test]
+fn a_proxy_host_that_ends_in_a_number_is_a_dotted_ipv4_address_or_refused() {
+    for bad in ["0x7f.1:3128", "0X7F.0.0.1:3128", "127.1:3128", "0177.0.0.1:3128", "2130706433:3128", "1.2.3.:3128", "proxy.1:3128", "http://0x7f.1:3128/"] {
+        assert!(matches!(Proxy::new(bad), Err(Error::BadUrl(_))), "{bad:?}");
+    }
+    for good in ["127.0.0.1:3128", "proxy1:3128", "1.proxy:3128", "proxy.example.com.:3128", "0x7f.proxy:3128"] {
+        assert!(Proxy::new(good).is_ok(), "{good:?}");
+    }
 }
 
 #[test]
@@ -386,10 +396,10 @@ fn send_without_a_proxy_never_sends_proxy_authorization() {
 
 #[test]
 fn send_via_with_a_proxy_that_is_not_there_is_a_connect_error() {
-    // Bind, note the port, close: nothing listens there.
+    // The local port of a connection held open: nothing listens there, and no other test is given it.
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = listener.local_addr().unwrap();
-    drop(listener);
+    let held = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let address = held.local_addr().unwrap();
     let proxy = Proxy::new(&format!("127.0.0.1:{}", address.port())).unwrap();
     let request = get("http://example.com/");
     assert!(matches!(send_via(&request, Some(&proxy), &options()), Err(Error::Connect(_))));

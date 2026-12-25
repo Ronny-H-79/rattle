@@ -16,9 +16,9 @@
 //! ```
 //!
 //! Every record is written and fsynced before the call that added it
-//! returns. On open the file is replayed: a torn last record (the file ends
-//! in the middle of it) or a tail of zeros after the last one, as a crash
-//! during a write can leave, is cut off the file; any other damage is
+//! returns. So a crash can leave only the last record torn: short, or with
+//! any of its bytes zero. On open the file is replayed, and a torn last record
+//! or a tail of zeros is cut off the file; damage before the last record is
 //! refused. The complement of the
 //! length tells a damaged length from a record cut short. A job not marked done is
 //! handed out again, so delivery is at-least-once: a job taken and not
@@ -34,6 +34,8 @@
 //! open. The file itself stays: removing it would let two openers lock two
 //! different files. A job that is done is dropped from memory at once, but
 //! its records stay in the file until `compact`, so call it now and then.
+//! On Unix a new queue and its lock file are for their owner alone (mode
+//! 0600), and `compact` keeps the permissions the queue's file has.
 
 use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{Read, Write};
@@ -116,23 +118,12 @@ pub struct Job {
 enum State {
     Pending,
     InFlight,
-    Done,
     Dead,
 }
 
 struct Entry {
     job: Job,
     state: State,
-}
-
-impl Entry {
-    /// Marks the job done. Only its id is needed from here on, to keep the
-    /// entries in order, so the kind and the payload are freed.
-    fn finish(&mut self) {
-        self.state = State::Done;
-        self.job.kind = String::new();
-        self.job.payload = Vec::new();
-    }
 }
 
 /// A durable queue on one append-only file. Dropping it releases the lock;
@@ -142,9 +133,11 @@ pub struct Durable {
     /// Holds the lock on `<path>.lock` for as long as the queue lives.
     lock: File,
     file: File,
+    /// The jobs not done, in id order.
     entries: Vec<Entry>,
     next_id: u64,
     broken: bool,
+    cut_bytes: u64,
 }
 
 impl Durable {
@@ -152,12 +145,14 @@ impl Durable {
     /// with `Error::Locked` if the queue is already open, `Error::Corrupt`
     /// if the file is corrupt before its last record, and `Error::Io` on
     /// other I/O errors.
+    ///
+    /// A last record that isn't whole is cut off the file, as a crash while it
+    /// was written leaves one, and no call had returned for it. But a last
+    /// record that was synced and that a bad disk damaged later looks the same,
+    /// and is cut too: then a job, or the word that one is done, is lost. The
+    /// only sign of it is `cut_bytes`, so look at it when there was no crash.
     pub fn open(path: &Path) -> Result<Durable, Error> {
-        let lock = OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(with_suffix(path, ".lock"))?;
+        let lock = private().write(true).create(true).truncate(false).open(with_suffix(path, ".lock"))?;
         match lock.try_lock() {
             Ok(()) => {}
             Err(TryLockError::WouldBlock) => return Err(Error::Locked),
@@ -168,13 +163,17 @@ impl Durable {
 
     /// Opens the file and replays it; `lock` is already held.
     fn open_locked(path: &Path, lock: File) -> Result<Durable, Error> {
-        let mut reader = OpenOptions::new().read(true).write(true).create(true).open(path)?;
+        let mut reader = private().read(true).write(true).create(true).open(path)?;
         let (entries, next_id, kept) = replay(&mut reader)?;
+        let cut_bytes = reader.metadata()?.len().saturating_sub(kept);
         // A torn record left in place would sit in front of the next one.
-        if reader.metadata()?.len() > kept {
+        if cut_bytes > 0 {
             reader.set_len(kept)?;
-            reader.sync_all()?;
         }
+        // A process that was killed may have left a whole record that was never
+        // flushed. It has to be on the disk before the next one is written, or a
+        // crash could tear both.
+        reader.sync_all()?;
         drop(reader);
         sync_directory(path)?;
         let file = OpenOptions::new().append(true).open(path)?;
@@ -185,6 +184,7 @@ impl Durable {
             entries,
             next_id,
             broken: false,
+            cut_bytes,
         })
     }
 
@@ -200,7 +200,7 @@ impl Durable {
         if kind.len() > MAX_KIND || payload.len() > MAX_PAYLOAD {
             return Err(Error::TooBig);
         }
-        let unfinished = self.entries.iter().filter(|e| !matches!(e.state, State::Done | State::Dead)).count();
+        let unfinished = self.entries.iter().filter(|e| e.state != State::Dead).count();
         if unfinished >= MAX_PENDING {
             return Err(Error::Full);
         }
@@ -238,7 +238,7 @@ impl Durable {
         }
         let index = self.taken(id)?;
         self.append(&mark_body(2, id))?;
-        self.entries[index].finish();
+        self.entries.remove(index);
         Ok(())
     }
 
@@ -256,6 +256,19 @@ impl Durable {
         entry.job.failed += 1;
         entry.state = if entry.job.failed == entry.job.max_attempts { State::Dead } else { State::Pending };
         Ok(())
+    }
+
+    /// Writes the next records to `file`, to see what a failure does. Only the
+    /// test that uses it builds it, and that one runs on Linux alone.
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn write_to(&mut self, file: File) {
+        self.file = file;
+    }
+
+    /// How many bytes `open` cut off the end of the file: 0, or the size of a
+    /// last record that wasn't whole. See `open` for what that may mean.
+    pub fn cut_bytes(&self) -> u64 {
+        self.cut_bytes
     }
 
     /// The bytes of kinds and payloads held in memory.
@@ -310,36 +323,45 @@ impl Durable {
     /// record and its failure records — and renames the new file over the
     /// old one, so done jobs stop taking space. If it is interrupted, the
     /// old file is still there and the leftover new file is ignored on the
-    /// next open. After a successful compaction the done jobs are
-    /// forgotten.
+    /// next open. After a flush or a rename that failed the queue is broken:
+    /// drop it and reopen the path.
     pub fn compact(&mut self) -> Result<(), Error> {
+        self.compact_into(|tmp, old| {
+            let out = create_beside(tmp)?;
+            out.set_permissions(old.metadata()?.permissions())?;
+            Ok(out)
+        })
+    }
+
+    /// `compact`, with the new file that `create` makes of its path and the old file: a test gives one that fails.
+    pub(crate) fn compact_into(&mut self, create: impl FnOnce(&Path, &File) -> std::io::Result<File>) -> Result<(), Error> {
         if self.broken {
             return Err(broken_error());
         }
         let tmp = with_suffix(&self.path, ".compact");
         {
-            let mut out = OpenOptions::new().write(true).create(true).truncate(true).open(&tmp)?;
+            let mut out = create(&tmp, &self.file)?;
             for entry in &self.entries {
-                if entry.state == State::Done {
-                    continue;
-                }
                 out.write_all(&record(&enqueue_body(&entry.job)))?;
                 for _ in 0..entry.job.failed {
                     out.write_all(&record(&mark_body(3, entry.job.id)))?;
                 }
             }
             out.write_all(&record(&mark_body(4, self.next_id)))?;
-            out.sync_all()?;
+            if let Err(e) = out.sync_all() {
+                self.broken = true;
+                return Err(Error::Io(e));
+            }
         }
-        std::fs::rename(&tmp, &self.path)?;
-        if let Err(e) = sync_directory(&self.path) {
+        // POSIX lets a rename that ends in EIO have changed the name all the
+        // same. Records added to `self.file` would then be in no file.
+        if let Err(e) = std::fs::rename(&tmp, &self.path).and_then(|()| sync_directory(&self.path)) {
             self.broken = true;
             return Err(Error::Io(e));
         }
         match OpenOptions::new().append(true).open(&self.path) {
             Ok(file) => {
                 self.file = file;
-                self.entries.retain(|e| e.state != State::Done);
                 Ok(())
             }
             Err(e) => {
@@ -381,6 +403,34 @@ impl Drop for Durable {
         // Said out loud: closing the handle alone may release it late.
         let _ = self.lock.unlock();
     }
+}
+
+/// Options that make a new file for its owner alone; one that is there keeps its permissions.
+fn private() -> OpenOptions {
+    #[cfg_attr(not(unix), allow(unused_mut))]
+    let mut options = OpenOptions::new();
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options
+}
+
+/// Makes an empty file at `path`, for its owner alone, or empties the one that an interrupted compaction left
+/// there. Anything else in its place is removed first: a link would lead the writes to another file, and so would
+/// a second name of one.
+fn create_beside(path: &Path) -> std::io::Result<File> {
+    if std::fs::symlink_metadata(path).is_ok_and(|there| !is_plain(&there)) {
+        std::fs::remove_file(path)?;
+    }
+    private().write(true).create(true).truncate(true).open(path)
+}
+
+/// Whether this is a file with one name.
+fn is_plain(there: &std::fs::Metadata) -> bool {
+    #[cfg(unix)]
+    if std::os::unix::fs::MetadataExt::nlink(there) != 1 {
+        return false;
+    }
+    there.is_file()
 }
 
 /// `path` with `suffix` appended to its file name.
@@ -506,7 +556,7 @@ fn apply(entries: &mut Vec<Entry>, last_id: &mut u64, body: &[u8]) -> Result<(),
                 return Err(Error::Corrupt);
             }
             if body[0] == 2 {
-                entry.finish();
+                entries.remove(index);
             } else {
                 entry.job.failed += 1;
                 if entry.job.failed == entry.job.max_attempts {
@@ -543,13 +593,10 @@ fn apply(entries: &mut Vec<Entry>, last_id: &mut u64, body: &[u8]) -> Result<(),
     }
 }
 
-/// Whether `bytes` and all the rest of the file are zeros, as a file that
-/// grew in a crash before its data was written. The tail may be any length:
-/// it is read in pieces.
-fn only_zeros_left(file: &mut File, bytes: &[u8]) -> Result<bool, Error> {
-    if bytes.iter().any(|&b| b != 0) {
-        return Ok(false);
-    }
+/// Whether all the rest of the file is zeros, as in a file that grew in a crash
+/// before its data was written. The tail may be any length: it is read in
+/// pieces.
+fn only_zeros_left(file: &mut File) -> Result<bool, Error> {
     let mut piece = [0u8; 8192];
     loop {
         let read = read_up_to(file, &mut piece)?;
@@ -562,9 +609,48 @@ fn only_zeros_left(file: &mut File, bytes: &[u8]) -> Result<bool, Error> {
     }
 }
 
-/// Replays the file: the entries in id order, the next id and how many bytes
+/// The length in a record's header, if it matches its complement and a record
+/// can have it.
+fn length_in(header: &[u8]) -> Option<usize> {
+    let len = [header[0], header[1], header[2], header[3]];
+    let body_len = u32::from_le_bytes(len) as usize;
+    (header[4..8] == len.map(|b| !b) && body_len > 0 && body_len <= MAX_BODY).then_some(body_len)
+}
+
+/// Whether a crash may have left this of a good length: a byte that does not
+/// match its complement is zero, or the complement is.
+fn length_is_torn(header: &[u8]) -> bool {
+    let matches = |i: usize| header[i + 4] == !header[i];
+    (0..4).all(|i| matches(i) || header[i] == 0 || header[i + 4] == 0) && !(0..4).all(matches)
+}
+
+/// Whether a whole record starts anywhere in `bytes`.
+fn holds_a_record(bytes: &[u8]) -> bool {
+    bytes.windows(12).enumerate().any(|(at, header)| {
+        length_in(header).is_some_and(|body_len| {
+            let body = &bytes[at + 12..];
+            body.len() >= body_len && header[8..] == checksum_of(&header[..4], &body[..body_len]).to_le_bytes()
+        })
+    })
+}
+
+/// Whether the record with this header, whose length is no good, is the last
+/// one and torn. Its length can't say where it ends, so what is left has to fit
+/// in one record and to hold no whole one. A payload that holds the bytes of a
+/// whole record makes the answer no, for they may be a record that was synced.
+fn is_torn_tail(file: &mut File, header: &[u8]) -> Result<bool, Error> {
+    let mut rest = vec![0u8; MAX_BODY + 1];
+    let read = read_up_to(file, &mut rest)?;
+    rest.truncate(read);
+    if header.iter().chain(&rest).all(|&b| b == 0) {
+        return only_zeros_left(file);
+    }
+    Ok(length_is_torn(header) && rest.len() <= MAX_BODY && !holds_a_record(&rest))
+}
+
+/// Replays the file: the jobs not done in id order, the next id and how many bytes
 /// the complete records take. A torn last record is left out of that count;
-/// any other damage is `Error::Corrupt`.
+/// damage before it is `Error::Corrupt`.
 fn replay(file: &mut File) -> Result<(Vec<Entry>, u64, u64), Error> {
     let mut entries: Vec<Entry> = Vec::new();
     let mut last_id = 0u64;
@@ -575,21 +661,22 @@ fn replay(file: &mut File) -> Result<(Vec<Entry>, u64, u64), Error> {
             // A clean end of file, or a torn header of the last record.
             return Ok((entries, last_id + 1, kept));
         }
-        let len = [header[0], header[1], header[2], header[3]];
-        let body_len = u32::from_le_bytes(len) as usize;
-        if header[4..8] != len.map(|b| !b) || body_len == 0 || body_len > MAX_BODY {
-            if only_zeros_left(file, &header)? {
+        let Some(body_len) = length_in(&header) else {
+            if is_torn_tail(file, &header)? {
                 return Ok((entries, last_id + 1, kept));
             }
             return Err(Error::Corrupt);
-        }
-        let checksum = u32::from_le_bytes([header[8], header[9], header[10], header[11]]);
+        };
         let mut body = vec![0u8; body_len];
         if read_up_to(file, &mut body)? < body_len {
             // A torn body of the last record.
             return Ok((entries, last_id + 1, kept));
         }
-        if checksum != checksum_of(&len, &body) {
+        if header[8..] != checksum_of(&header[..4], &body).to_le_bytes() {
+            if read_up_to(file, &mut [0])? == 0 {
+                // It ends where the file does: the last record, torn inside.
+                return Ok((entries, last_id + 1, kept));
+            }
             return Err(Error::Corrupt);
         }
         apply(&mut entries, &mut last_id, &body)?;

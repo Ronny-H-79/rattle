@@ -42,7 +42,9 @@
 //! `life.timeout` of its first frame is reset with CANCEL. A client that takes
 //! less than `MIN_RATE` bytes a second of an answer on average, once it has
 //! kept the server waiting for `life.timeout`, ends the connection, however
-//! often it takes a little and however many pieces the answer has.
+//! often it takes a little and however many pieces the answer has. What it took
+//! before does not buy it more than that: one that goes silent is waited for as
+//! long after a large part of an answer as after none.
 
 use crate::{before_read, pull, put, Call, Handler, Life, IDLE_TICK, MAX_BODY};
 use http::request::{Request, MAX_HEADERS};
@@ -54,7 +56,7 @@ use http2::hpack::Header;
 use http2::stream::State;
 use std::collections::{BTreeMap, VecDeque};
 use std::io::{self, ErrorKind, Read, Write};
-use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::panic::AssertUnwindSafe;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
@@ -109,12 +111,14 @@ pub(crate) fn sniff(stream: &mut impl Read, life: &Life, buffer: &mut Vec<u8>) -
         }
         let n = match stream.read(&mut chunk) {
             Ok(n) => n,
-            Err(e) if buffer.is_empty() && matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock) => {
-                if life.set_timeout.is_some() && !life.stopping.load(Ordering::SeqCst) && idle_since.elapsed() < life.timeout {
+            Err(e) if buffer.is_empty() && matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock | ErrorKind::Interrupted) => {
+                let again = life.set_timeout.is_some() || e.kind() == ErrorKind::Interrupted;
+                if again && !life.stopping.load(Ordering::SeqCst) && idle_since.elapsed() < life.timeout {
                     continue;
                 }
                 0
             }
+            Err(e) if e.kind() == ErrorKind::Interrupted => continue, // by a signal: `before_read` looks at the deadline
             Err(e) => return Err(e),
         };
         match (n, buffer.is_empty()) {
@@ -259,13 +263,13 @@ impl<S: Read + Write> Session<'_, S> {
     }
 
     /// One read from the stream, its frames looked at. A wait that ran out of
-    /// time with nothing read is not an error here.
+    /// time, or that a signal ended, with nothing read is not an error here.
     fn read(&mut self) -> io::Result<()> {
         let mut chunk = [0u8; 16 * 1024];
         match self.stream.read(&mut chunk) {
             Ok(0) => self.eof = true,
             Ok(n) => self.receive(&chunk[..n])?,
-            Err(e) if matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock) => {}
+            Err(e) if matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock | ErrorKind::Interrupted) => {}
             Err(e) => return Err(e),
         }
         Ok(())
@@ -370,7 +374,7 @@ impl<S: Read + Write> Session<'_, S> {
             }
         };
         let call = Call { request, params, body, peer: self.life.peer };
-        catch_unwind(AssertUnwindSafe(|| found(&call))).unwrap_or_else(|_| Response::text(500, "internal server error"))
+        crate::caught(AssertUnwindSafe(|| found(&call))).unwrap_or_else(|_| Response::text(500, "internal server error"))
     }
 
     /// Sends `response` on `stream`. A stream that the client has reset on
@@ -406,7 +410,7 @@ impl<S: Read + Write> Session<'_, S> {
         if bodyless {
             return self.flush();
         }
-        let mut pace = Pace::default();
+        let mut pace = Pace::new(self.life);
         if !streamed {
             self.send_body(stream, &response.body, true, &mut pace)?;
             return Ok(());
@@ -456,7 +460,7 @@ impl<S: Read + Write> Session<'_, S> {
             let is_last = sent + part.len() == data.len();
             let n = self.conn.send_data(stream, part, end && is_last).map_err(broken)?;
             sent += n;
-            pace.sent(n);
+            pace.sent(n, self.life);
             // (each part has `life.timeout` to go out, as `put` has it)
             self.flush()?;
             if n == part.len() {
@@ -466,9 +470,9 @@ impl<S: Read + Write> Session<'_, S> {
                 continue;
             }
             let since = Instant::now();
-            before_read(self.life, since.checked_add(pace.left(self.life)?))?;
+            before_read(self.life, since.checked_add(pace.0))?;
             self.read()?;
-            pace.waited += since.elapsed();
+            pace.waited(since.elapsed())?;
             if self.eof {
                 return Err(ErrorKind::UnexpectedEof.into());
             }
@@ -476,28 +480,25 @@ impl<S: Read + Write> Session<'_, S> {
     }
 }
 
-/// How fast a client takes one answer. What the handler takes to make it does
-/// not count.
-#[derive(Default)]
-struct Pace {
-    /// How long the server has waited for the client's windows.
-    waited: Duration,
-    /// The bytes that they had room for since the first wait. What they had
-    /// room for before it says nothing of how fast the client reads.
-    taken: usize,
-}
+/// How much longer the server waits for a client to take one answer. What the
+/// handler takes to make it does not count.
+struct Pace(Duration);
 
 impl Pace {
-    fn sent(&mut self, bytes: usize) {
-        if !self.waited.is_zero() {
-            self.taken += bytes;
-        }
+    fn new(life: &Life) -> Pace {
+        Pace(life.timeout)
     }
 
-    /// How much longer the client may take, or `TimedOut` if it is too slow.
-    fn left(&self, life: &Life) -> io::Result<Duration> {
-        let patience = life.timeout + Duration::from_secs_f64(self.taken as f64 / MIN_RATE);
-        patience.checked_sub(self.waited).filter(|left| !left.is_zero()).ok_or_else(|| ErrorKind::TimedOut.into())
+    /// The client's windows had room for `bytes`: they give it the time that
+    /// they take at `MIN_RATE`, and it never has more than `life.timeout`.
+    fn sent(&mut self, bytes: usize, life: &Life) {
+        self.0 = life.timeout.min(self.0 + Duration::from_secs_f64(bytes as f64 / MIN_RATE));
+    }
+
+    /// The server has waited for `time` more: `TimedOut` if the client had less.
+    fn waited(&mut self, time: Duration) -> io::Result<()> {
+        self.0 = self.0.checked_sub(time).filter(|left| !left.is_zero()).ok_or(ErrorKind::TimedOut)?;
+        Ok(())
     }
 }
 
@@ -582,7 +583,7 @@ fn request_of(headers: Vec<Header>) -> Result<(Request, Option<usize>), Bad> {
         return Err(Bad::Malformed);
     }
     let host = authority.or(hosts.pop());
-    if host.as_ref().is_some_and(|host| !is_host(host.as_bytes())) {
+    if host.as_ref().is_some_and(|host| !http::request::is_host_value(host.as_bytes())) {
         return Err(Bad::Malformed);
     }
     if fields.len() + cookies.len() + 1 > MAX_HEADERS {
@@ -600,11 +601,4 @@ fn request_of(headers: Vec<Header>) -> Result<(Request, Option<usize>), Bad> {
         None => (path, None),
     };
     Ok((Request { method, path, query, version: (1, 1), headers: all }, declared))
-}
-
-/// A host with an optional port, in the characters of a name, an address or
-/// a bracketed IPv6 address: no `@`, blank, `,`, `;`, `\` or `%`, which host
-/// confusion needs (RFC 9112 section 3.2 and `http::request`).
-fn is_host(host: &[u8]) -> bool {
-    host.iter().all(|b| b.is_ascii_alphanumeric() || b"-._~:[]".contains(b))
 }

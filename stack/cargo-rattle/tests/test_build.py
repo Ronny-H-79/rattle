@@ -146,8 +146,8 @@ class Base(unittest.TestCase):
 
 
 class New(Base):
-    def test_a_new_program_is_four_files_and_nothing_else(self):
-        code, out, err = self.run_in(self.work, "new", "hello")
+    def test_a_new_program_is_four_files_and_the_notes_for_agents(self):
+        code, out, err = self.run_in(self.work, "new", "hello", "--no-agents")
         self.assertEqual(code, 0, err)
         found = sorted(p.relative_to(self.work / "hello").as_posix()
                        for p in (self.work / "hello").rglob("*") if p.is_file())
@@ -436,17 +436,76 @@ class Build(Base):
             self.assertIn(words, err)
         self.assertEqual(self.fake.calls, [])
 
-    def test_a_crate_with_both_a_main_and_a_lib_or_neither_is_refused(self):
+    def test_a_crate_with_both_a_main_and_a_lib_is_a_library_and_a_program_above_it(self):
         folder = self.project()
+        name = json.loads((folder / "Rattle.json").read_text())["name"]
         write(folder / "src/lib.rt", "pub fn f() {}\n")
         code, _, err = self.build(folder)
-        self.assertEqual(code, 1)
-        self.assertIn("both src/main and src/lib", err)
+        self.assertEqual(code, 0, err)
+        program = [c for c, _ in self.fake.calls if c[1] == "build"][0]
+        self.assertEqual(program[program.index("--crate-name") + 1], name + "_main")
+        # one `build` for the program, with its library below it and both roots of the one src/
+        members = {w.partition("=")[0]: w.partition("=")[2].split(",")[0] for w in program if "=" in w and "/" in w}
+        self.assertEqual(Path(members[name]).name, "lib.rt")
+        self.assertEqual(Path(members[name + "_main"]).name, "main.rt")
+        self.assertIn(("interface", name), [(c[1], c[c.index("--crate-name") + 1])
+                                            for c, _ in self.fake.calls if "--crate-name" in c])
+
+    def test_a_crate_with_neither_a_main_nor_a_lib_is_refused(self):
+        folder = self.project()
+        write(folder / "src/lib.rt", "pub fn f() {}\n")
         (folder / "src/lib.rt").unlink()
         (folder / "src/main.rt").unlink()
         code, _, err = self.build(folder)
         self.assertEqual(code, 1)
         self.assertIn("no src/main.rt and no src/lib.rt", err)
+
+    def test_unchecked_is_passed_on_and_a_build_that_differs_in_it_is_built_again(self):
+        folder = self.project()
+        code, _, err = self.build(folder, "--release")
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("--unchecked", self.fake.commands("build")[0])
+        code, _, err = self.build(folder, "--release", "--unchecked")
+        self.assertEqual(code, 0, err)
+        built = self.fake.commands("build")
+        self.assertEqual(len(built), 2, "the program is made again when the checks change")
+        self.assertIn("--unchecked", built[1])
+        self.assertIn("-O3", built[1])
+
+    def test_an_unchecked_build_never_says_that_it_checks(self):
+        folder = self.project()
+        for again in ("built", "not built again"):
+            with self.subTest(again):
+                code, _, err = self.build(folder, "--unchecked")
+                self.assertEqual(code, 0, err)
+                self.assertIn(cargo_rattle.UNCHECKED_NOTE, err)
+                self.assertNotIn(cargo_rattle.PLAIN_DIALECT_NOTE, err)
+        self.assertEqual(len(self.fake.commands("build")), 1)
+
+    def test_the_steps_of_a_library_check_as_build_does(self):
+        folder = self.work / "l"
+        write(folder / "src/lib.rt", "pub fn a(x: &[u8], i: usize) -> u8 { x[i] }\n")
+        write(folder / "Rattle.json", json.dumps({"name": "l", "version": "0.1.0",
+                                                  "crates": {"l": {"path": ".", "deps": ["std"]}}}))
+        for options, checks in (((), True), (("--unchecked",), False)):
+            self.fake.calls.clear()
+            code, _, err = self.build(folder, *options)
+            self.assertEqual(code, 0, err)
+            for step in ("interface", "bodies"):
+                (command,) = self.fake.commands(step)
+                with self.subTest(step, options=options):
+                    self.assertEqual("--checks" in command, checks)
+                    self.assertEqual(command[command.index("--lossy-casts") + 1], "l")
+                    if checks:
+                        self.assertEqual(command[command.index("--checks") + 1], "l")
+
+    def test_a_package_in_the_rust_dialect_gets_no_note_about_plain_rattle(self):
+        folder = self.project()
+        main = folder / "src/main.rs" if (folder / "src/main.rs").exists() else folder / "src/main.rt"
+        main.write_text("#![dialect(Rust)]\n" + main.read_text())
+        code, _, err = self.build(folder)
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("this is plain Rattle", err)
 
     def test_release_asks_for_every_pass_and_goes_to_its_own_folder(self):
         folder = self.project()
@@ -465,10 +524,11 @@ class Build(Base):
         self.assertRegex(lines[1], r"^    Finished `dev` profile target\(s\) in \d+\.\d\ds$")
         self.assertEqual(lines[2], cargo_rattle.NOT_PROVED)
         # then what the functions stand on, in three lines (`status` lists them)
-        self.assertRegex(lines[3], r"^note: of \d+ functions, 0 are proved, ")
+        self.assertRegex(lines[3], r"^note: of \d+ functions?: 0 proved by ")
         self.assertRegex(lines[4], r"^note: assumed and not proved: ")
         self.assertIn("`cargo rattle status`", lines[5])
-        self.assertEqual(len(lines), 6)
+        self.assertEqual(lines[6], cargo_rattle.PLAIN_DIALECT_NOTE)  # a package from `new` is plain Rattle
+        self.assertEqual(len(lines), 7)
         self.assertEqual(out, "")
 
     def test_the_compilers_own_note_is_not_said_twice_and_its_other_lines_stay(self):
@@ -660,15 +720,14 @@ class Build(Base):
         folder = self.two_crates()
         code, _, err = self.run_in(folder, "check", "--compiler", str(self.compiler))
         self.assertEqual(code, 0, err)
-        self.assertEqual(set(self.fake.steps()), {"interface", "bodies"})
-        self.assertEqual(self.fake.steps()[-2:], ["interface", "bodies"])
+        self.assertEqual(self.fake.steps(), ["interface", "bodies"] * 3 + ["lint"] * 3)
         self.assertTrue((folder / "target/check").is_dir())
         self.assertFalse((folder / "target/debug").exists())
         self.assertIn("checked its types, not its contracts", err)
         self.assertIn("Checking app v0.1.0", err)
         self.assertNotIn("Compiling", err)
         self.run_in(folder, "check", "--compiler", str(self.compiler))
-        self.assertEqual(len(self.fake.calls), 6)  # three crates, two steps; fresh the second time
+        self.assertEqual(len(self.fake.calls), 9)  # three crates, three steps; fresh the second time
 
     def test_a_failed_check_exits_101(self):
         folder = self.project()
@@ -1265,7 +1324,8 @@ fn main() {
     def test_py_is_started_as_often_as_it_must_be_and_no_more(self):
         # Each start of py is logged. A py that works is probed (one start) and then runs the script (a second one),
         # but only when there is a python.exe to fall back to, and a python.exe of the Store's folder is found out
-        # to be one (it is started) only when no python.exe outside that folder is there.
+        # to be one (it is started) only when no python.exe outside that folder is there. The launcher starts what
+        # the probe found, and keeps that: it asks py once, and then no more.
         py = self.tmp / "py-standin.exe"
         self.rustc(self.PY_FORWARD, py)
         good = self.folder("good", py=py)
@@ -1278,12 +1338,58 @@ fn main() {
                  ("py and a Python from the Store only", [good, real], 2)]
         for starter in self.starters():
             for name, folders, starts in cases:
-                log.unlink(missing_ok=True)
-                done = self.start(starter, self.before_system(*folders), cwd=self.tool,
-                                  STANDIN_PYTHON=sys.executable, STANDIN_LOG=str(log))
-                self.assertStarted(done, starter.name + ", " + name + ": ")
-                self.assertEqual(len(log.read_text().splitlines()), starts,
-                                 starter.name + ", " + name + ": " + log.read_text())
+                for starts in (starts, starts) if starter.suffix == ".cmd" else (1, 0):
+                    log.write_text("")
+                    done = self.start(starter, self.before_system(*folders), cwd=self.tool,
+                                      STANDIN_PYTHON=sys.executable, STANDIN_LOG=str(log))
+                    self.assertStarted(done, starter.name + ", " + name + ": ")
+                    self.assertEqual(len(log.read_text().splitlines()), starts,
+                                     starter.name + ", " + name + ": " + log.read_text())
+
+    @unittest.skipUnless(shutil.which("rustc"), "needs rustc to build the launcher")
+    def test_the_python_that_the_launcher_keeps_is_the_one_that_it_would_find(self):
+        py = self.tmp / "py-standin.exe"
+        self.rustc(self.PY_FORWARD, py)
+        good, other = self.folder("good", py=py), self.folder("other")
+        exe = self.starters()[1]
+        kept = self.tool / "__pycache__" / "cargo-rattle.python"
+        log = self.tmp / "py-log.txt"
+        copy = self.tmp / "a python"
+        shutil.copytree(Path(sys.executable).parent, copy,
+                        ignore=shutil.ignore_patterns("Lib", "Scripts", "Doc", "include", "libs", "tcl", "Tools"))
+        home = {"PYTHONHOME": str(Path(sys.executable).parent)}  # the copy has no library of its own
+
+        def asks(path, python, times, note, **more):
+            log.write_text("")
+            self.assertStarted(self.start(exe, path, cwd=self.tool, STANDIN_PYTHON=str(python), STANDIN_LOG=str(log),
+                                          **home, **more), note + ": ")
+            self.assertEqual(len(log.read_text().splitlines()), times, note)
+
+        path = self.before_system(good)
+        asks(path, copy / "python.exe", 1, "the first run")
+        self.assertIn(str(copy), kept.read_text(encoding="utf-8"))
+        asks(path, sys.executable, 0, "the same again")
+        asks(path + ";" + str(other), sys.executable, 1, "another PATH")
+        self.assertNotIn(str(copy), kept.read_text(encoding="utf-8"))
+        asks(path, sys.executable, 1, "and back")
+        asks(path, sys.executable, 1, "py is told to take another Python", PY_PYTHON3="3.12")
+        for text in (b"", b"\xff", kept.read_bytes()[:-3], kept.read_bytes().replace(b"Python, 1", b"Python, 2")):
+            kept.write_bytes(text)
+            asks(path, sys.executable, 1, "a kept file that is not whole, or another version's")
+        asks(path, copy / "python.exe", 0, "it is whole again")
+        kept.unlink()
+        asks(path, copy / "python.exe", 1, "it is gone")
+        os.utime(copy / "python.exe", (1, 1))
+        asks(path, copy / "python.exe", 1, "that Python is another file now")
+        shutil.rmtree(copy)
+        asks(path, sys.executable, 1, "that Python was removed")
+        os.utime(good / "py.exe", (1, 1))
+        asks(path, sys.executable, 1, "py is another file now")
+        shutil.rmtree(self.tool / "__pycache__")
+        (self.tool / "__pycache__").write_text("a file, so nothing can be kept")
+        python = Path(sys.executable).parent
+        for _ in range(2):
+            asks(self.before_system(good, python), sys.executable, 1, "a folder that cannot be written")
 
     @unittest.skipUnless(shutil.which("rustc"), "needs rustc to build stand-ins")
     def test_a_python_exe_in_windowsapps_is_started_only_when_py_has_failed(self):

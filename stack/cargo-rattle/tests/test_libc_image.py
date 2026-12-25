@@ -111,6 +111,15 @@ class Link(ForeignBase):
         self.assertNotIn("--image`", err)  # the compiler's refusal is not shown: it was answered
         self.assertNotIn("error", err)
 
+    def test_the_longer_way_checks_at_run_time_as_build_does(self):
+        folder = self.libc_program()
+        self.build(folder)
+        for step in ("interface", "bodies"):
+            (command,) = self.fake.commands(step)
+            with self.subTest(step):
+                self.assertEqual(command[command.index("--checks") + 1], "hello")
+                self.assertEqual(command[command.index("--lossy-casts") + 1], "hello")
+
     def test_the_c_compiler_gets_only_the_imports_and_libc(self):
         folder = self.libc_program()
         self.build(folder)
@@ -219,7 +228,7 @@ class Link(ForeignBase):
         folder = self.libc_program()
         code, _, err = self.run_in(folder, "check", "--compiler", str(self.compiler))
         self.assertEqual(code, 0, err)
-        self.assertEqual(self.fake.tools(), ["interface", "bodies"])
+        self.assertEqual(self.fake.tools(), ["interface", "bodies", "lint"])
 
     @unittest.skipUnless(POSIX, "the stand-in makes a shell script as the program")
     def test_run_starts_the_program_that_was_linked(self):

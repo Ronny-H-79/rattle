@@ -18,8 +18,8 @@
 //! (the `postgres` crate speaks to one).
 //!
 //! The properties it keeps, tested in `tests.rs`, `aggregate_tests.rs`,
-//! `analysis_tests.rs`, `having_tests.rs`, `expr_tests.rs`, `join/tests.rs` and
-//! `review_tests.rs`:
+//! `analysis_tests.rs`, `having_tests.rs`, `expr_tests.rs`, `join/tests.rs`,
+//! `review_tests.rs` and `shared_tests.rs`:
 //! - SQL is CREATE TABLE (INTEGER and TEXT columns, PRIMARY KEY, NOT
 //!   NULL), DROP TABLE, INSERT, SELECT (WHERE, GROUP BY, HAVING, ORDER
 //!   BY, LIMIT, OFFSET, `count(*)`, `count(expr)` and the aggregates
@@ -53,7 +53,8 @@
 //!   BEGIN;
 //! - what committed is in the file when `execute` returns, and is there
 //!   when it opens again; a file that is cut short or damaged anywhere is
-//!   refused whole, and a failed commit leaves the old file.
+//!   refused whole, and a commit that fails before its rename leaves
+//!   the old file, and one that can't flush the folder says so (`store`).
 //!
 //! Each commit writes the whole file, and the whole database is held in
 //! memory: it fits an app's own data, not a data warehouse. One process
@@ -71,6 +72,8 @@ mod aggregate_tests;
 #[cfg(test)]
 mod analysis_tests;
 #[cfg(test)]
+mod crash_tests;
+#[cfg(test)]
 mod depth_tests;
 #[cfg(test)]
 mod expr_tests;
@@ -78,6 +81,8 @@ mod expr_tests;
 mod having_tests;
 #[cfg(test)]
 mod review_tests;
+#[cfg(test)]
+mod shared_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
